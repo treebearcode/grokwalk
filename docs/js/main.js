@@ -13,7 +13,7 @@ class GameScene extends Phaser.Scene {
     this.state = 'start';
     this.score = 0; this.kills = 0; this.lives = 3; this.meter = 0;
     this.speed = 320; this.distance = 0;
-    this.attacking = false; this.smashing = false; this.crouching = false;
+    this.attacking = false; this.smashing = false; this.rolling = false;
     this.invulnUntil = 0; this.spawnTimer = 0;
 
     // background: gradient sky + scrolling ground stripes + distant silhouettes
@@ -25,8 +25,8 @@ class GameScene extends Phaser.Scene {
     this.groundOffset = 0;
 
     for (const [key, s] of Object.entries(SHEETS)) {
-      const rate = key === 'walk' || key === 'crouch' ? 12 : key === 'smash' ? 14 : 16;
-      this.anims.create({ key, frames: this.anims.generateFrameNumbers(key, { start: 0, end: s.frames - 1 }), frameRate: rate, repeat: (key === 'walk' || key === 'crouch') ? -1 : 0 });
+      const rate = key === 'walk' ? 12 : key === 'roll' ? 23 : key === 'smash' ? 14 : 16;
+      this.anims.create({ key, frames: this.anims.generateFrameNumbers(key, { start: 0, end: s.frames - 1 }), frameRate: rate, repeat: key === 'walk' ? -1 : 0 });
     }
 
     this.player = this.physics.add.sprite(180, GROUND_Y, 'walk').setOrigin(0.5, 1);
@@ -53,7 +53,7 @@ class GameScene extends Phaser.Scene {
     const dim = this.add.rectangle(0, 0, W, H, 0x000000, 0.55).setOrigin(0, 0);
     this.overlayTitle = this.add.text(W / 2, 170, 'GROK WALK', { fontFamily: 'monospace', fontSize: '56px', color: '#ffd7f2' }).setOrigin(0.5);
     this.overlayText = this.add.text(W / 2, 300,
-      'Space / Up / W — jump\nDown / S — crouch\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\n\nPress Space or tap to start',
+      'Space / Up / W — jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\n\nPress Space or tap to start',
       { fontFamily: 'monospace', fontSize: '22px', color: '#ffffff', align: 'center', lineSpacing: 8 }).setOrigin(0.5);
     this.overlay.add([dim, this.overlayTitle, this.overlayText]);
 
@@ -62,6 +62,8 @@ class GameScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-SPACE', () => this.primaryAction());
     this.input.keyboard.on('keydown-UP', () => this.jump());
     this.input.keyboard.on('keydown-W', () => this.jump());
+    this.input.keyboard.on('keydown-DOWN', () => this.roll());
+    this.input.keyboard.on('keydown-S', () => this.roll());
     this.input.keyboard.on('keydown-J', () => this.attack());
     this.input.keyboard.on('keydown-X', () => this.attack());
     this.input.keyboard.on('keydown-K', () => this.smash());
@@ -79,7 +81,7 @@ class GameScene extends Phaser.Scene {
   makeTouchButtons() {
     const btns = [
       ['JUMP', 70, () => this.jump()],
-      ['CROUCH', 200, () => { this.touchCrouch = true; }, () => { this.touchCrouch = false; }],
+      ['ROLL', 200, () => this.roll()],
       ['SWING', W - 200, () => this.attack()],
       ['SMASH', W - 70, () => this.smash()],
     ];
@@ -102,11 +104,18 @@ class GameScene extends Phaser.Scene {
   onGround() { return this.player.y >= GROUND_Y - 2; }
 
   jump() {
-    if (this.state !== 'play' || this.smashing) return;
+    if (this.state !== 'play' || this.smashing || this.rolling) return;
     if (this.onGround()) {
       this.player.setVelocityY(-950);
       this.player.play('jump', true);
     }
+  }
+
+  roll() {
+    if (this.state !== 'play' || this.rolling || this.attacking || this.smashing || !this.onGround()) return;
+    this.rolling = true;
+    this.player.play('roll', true);
+    this.player.once('animationcomplete', () => { this.rolling = false; });
   }
 
   attack() {
@@ -198,7 +207,7 @@ class GameScene extends Phaser.Scene {
       const label = this.add.text(0, 0, '🪨', { fontSize: '44px' }).setOrigin(0.5);
       o.setData('label', label);
     } else {
-      // overhead barrier: crouch under it
+      // overhead barrier: roll under it
       const o = this.obstacles.create(W + 60, GROUND_Y - 128, '__DEFAULT').setOrigin(0.5, 1);
       o.setDisplaySize(90, 110).setTint(0x4a6b8a);
       o.body.setAllowGravity(false);
@@ -238,12 +247,11 @@ class GameScene extends Phaser.Scene {
     if (!this.onGround()) this.player.setVelocityY(this.player.body.velocity.y + 2600 * dt);
     if (this.player.y >= GROUND_Y) { this.player.y = GROUND_Y; this.player.setVelocityY(0); }
 
-    this.crouching = (this.keys.DOWN.isDown || this.keys.S.isDown || this.touchCrouch) && this.onGround() && !this.attacking && !this.smashing;
-    this.player.body.setSize(60, this.crouching ? 95 : 170);
-    this.player.body.setOffset(this.player.frame.width / 2 - 30, this.crouching ? 125 : 50);
+    this.player.body.setSize(60, this.rolling ? 80 : 170);
+    this.player.body.setOffset(this.player.frame.width / 2 - 30, this.rolling ? 140 : 50);
 
-    if (!this.attacking && !this.smashing) {
-      const want = !this.onGround() ? 'jump' : this.crouching ? 'crouch' : 'walk';
+    if (!this.attacking && !this.smashing && !this.rolling) {
+      const want = !this.onGround() ? 'jump' : 'walk';
       if (this.player.anims.currentAnim?.key !== want) this.player.play(want, true);
       if (want === 'jump') this.player.anims.pause(this.player.body.velocity.y < 0 ? this.player.anims.currentAnim.frames[6] : this.player.anims.currentAnim.frames[11]);
     }
