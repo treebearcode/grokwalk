@@ -14,6 +14,7 @@ class GameScene extends Phaser.Scene {
     this.score = 0; this.kills = 0; this.lives = 3; this.meter = 0;
     this.speed = 320; this.distance = 0;
     this.attacking = false; this.smashing = false; this.rolling = false;
+    this.airborne = false;
     this.invulnUntil = 0; this.spawnIn = 600; // px until next spawn
 
     // background: gradient sky + scrolling ground stripes + distant silhouettes
@@ -48,7 +49,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-jump2', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-jump3', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     this.overlay = this.add.container(0, 0).setDepth(20);
     const dim = this.add.rectangle(0, 0, W, H, 0x000000, 0.55).setOrigin(0, 0);
@@ -109,11 +110,12 @@ class GameScene extends Phaser.Scene {
 
   restart() { this.scene.restart(); }
 
-  onGround() { return this.player.y >= GROUND_Y - 2; }
+  onGround() { return !this.airborne; }
 
   jump() {
     if (this.state !== 'play' || this.smashing || this.rolling) return;
-    if (this.onGround()) {
+    if (!this.airborne) {
+      this.airborne = true;
       this.player.setVelocityY(-1400); // apex ~426px = 59% of canvas height
       this.playAnim('jump');
     }
@@ -141,7 +143,7 @@ class GameScene extends Phaser.Scene {
 
   smash() {
     if (this.state !== 'play' || this.smashing || this.meter < 100) return;
-    this.meter = 0; this.smashing = true; this.attacking = false;
+    this.meter = 0; this.smashing = true; this.attacking = false; this.airborne = false;
     this.player.setVelocityY(0); this.player.y = GROUND_Y;
     this.playAnim('smash');
     this.cameras.main.shake(350, 0.012);
@@ -252,16 +254,22 @@ class GameScene extends Phaser.Scene {
     this.score += dt * 10;
     this.meter = Math.min(100, this.meter + dt * 1.6);
 
-    // gravity / landing
-    if (!this.onGround()) this.player.setVelocityY(this.player.body.velocity.y + 2300 * dt);
-    if (this.player.y >= GROUND_Y) { this.player.y = GROUND_Y; this.player.setVelocityY(0); }
+    // gravity / landing: airborne is explicit state. The old code keyed
+    // off player.y, so on the frame a jump started (y still == GROUND_Y)
+    // the landing clamp zeroed the jump velocity -> mini hops.
+    if (this.airborne) {
+      this.player.setVelocityY(this.player.body.velocity.y + 2300 * dt);
+      if (this.player.body.velocity.y > 0 && this.player.y >= GROUND_Y) {
+        this.player.y = GROUND_Y; this.player.setVelocityY(0); this.airborne = false;
+      }
+    }
 
     const bw = 48 / this.player.scaleX, bh = (this.rolling ? 55 : 135) / this.player.scaleY;
     this.player.body.setSize(bw, bh);
     this.player.body.setOffset((this.player.frame.width - bw) / 2, this.player.frame.height - bh);
 
     if (!this.attacking && !this.smashing && !this.rolling) {
-      const want = !this.onGround() ? 'jump' : 'walk';
+      const want = this.airborne ? 'jump' : 'walk';
       if (this.player.anims.currentAnim?.key !== want) this.playAnim(want);
       if (want === 'jump') this.player.anims.pause(this.player.body.velocity.y < 0 ? this.player.anims.currentAnim.frames[6] : this.player.anims.currentAnim.frames[11]);
     }
