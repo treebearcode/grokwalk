@@ -30,10 +30,10 @@ class GameScene extends Phaser.Scene {
     }
 
     this.player = this.physics.add.sprite(180, GROUND_Y, 'walk').setOrigin(0.5, 1);
-    this.player.setScale(0.85);
+    this.player.setScale(SHEETS.walk.scale);
     this.player.body.setSize(60, 170).setOffset(52, 50);
     this.player.setCollideWorldBounds(false);
-    this.player.play('walk');
+    this.playAnim('walk');
 
     this.enemies = this.physics.add.group();
     this.obstacles = this.physics.add.group();
@@ -93,6 +93,13 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  // per-animation display scale (config SHEETS) so body size stays
+  // consistent; origin is bottom-centre so feet stay on the ground
+  playAnim(key) {
+    this.player.setScale(SHEETS[key].scale);
+    this.player.play(key, true);
+  }
+
   primaryAction() {
     if (this.state === 'start') { this.state = 'play'; this.overlay.setVisible(false); }
     else if (this.state === 'over') this.restart();
@@ -107,21 +114,21 @@ class GameScene extends Phaser.Scene {
     if (this.state !== 'play' || this.smashing || this.rolling) return;
     if (this.onGround()) {
       this.player.setVelocityY(-1300);
-      this.player.play('jump', true);
+      this.playAnim('jump');
     }
   }
 
   roll() {
     if (this.state !== 'play' || this.rolling || this.attacking || this.smashing || !this.onGround()) return;
     this.rolling = true;
-    this.player.play('roll', true);
+    this.playAnim('roll');
     this.player.once('animationcomplete', () => { this.rolling = false; });
   }
 
   attack() {
     if (this.state !== 'play' || this.attacking || this.smashing) return;
     this.attacking = true;
-    this.player.play('swing', true);
+    this.playAnim('swing');
     this.player.once('animationcomplete', () => { this.attacking = false; });
     // hit window in front of her
     this.time.delayedCall(150, () => {
@@ -135,7 +142,7 @@ class GameScene extends Phaser.Scene {
     if (this.state !== 'play' || this.smashing || this.meter < 100) return;
     this.meter = 0; this.smashing = true; this.attacking = false;
     this.player.setVelocityY(0); this.player.y = GROUND_Y;
-    this.player.play('smash', true);
+    this.playAnim('smash');
     this.cameras.main.shake(350, 0.012);
     this.time.delayedCall(550, () => {
       for (const e of [...this.enemies.getChildren()]) if (e.active) this.killEnemy(e);
@@ -252,7 +259,7 @@ class GameScene extends Phaser.Scene {
 
     if (!this.attacking && !this.smashing && !this.rolling) {
       const want = !this.onGround() ? 'jump' : 'walk';
-      if (this.player.anims.currentAnim?.key !== want) this.player.play(want, true);
+      if (this.player.anims.currentAnim?.key !== want) this.playAnim(want);
       if (want === 'jump') this.player.anims.pause(this.player.body.velocity.y < 0 ? this.player.anims.currentAnim.frames[6] : this.player.anims.currentAnim.frames[11]);
     }
     this.player.setAlpha(time < this.invulnUntil && Math.floor(time / 100) % 2 ? 0.45 : 1);
