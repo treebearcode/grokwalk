@@ -49,13 +49,39 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-jump3', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-pause1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+
+    // on-screen pause button (top-right, below build marker)
+    const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
+    this.add.text(W - 42, 66, '❚❚', { fontFamily: 'monospace', fontSize: '18px', color: '#fff' }).setOrigin(0.5).setDepth(27);
+    pauseBg.on('pointerdown', (p, lx, ly, ev) => { ev.stopPropagation(); this.togglePause(); });
+
+    // pause overlay menu (hidden until paused)
+    this.pauseOverlay = this.add.container(0, 0).setDepth(25).setVisible(false);
+    const pauseDim = this.add.rectangle(0, 0, W, H, 0x000000, 0.6).setOrigin(0, 0).setInteractive();
+    pauseDim.on('pointerdown', (p, lx, ly, ev) => ev.stopPropagation());
+    const pauseTitle = this.add.text(W / 2, 190, 'PAUSED', { fontFamily: 'monospace', fontSize: '52px', color: '#ffd7f2' }).setOrigin(0.5);
+    const mkMenuBtn = (y, label, fn) => {
+      const bg = this.add.rectangle(W / 2, y, 280, 58, 0xffffff, 0.16).setInteractive();
+      const tx = this.add.text(W / 2, y, label, { fontFamily: 'monospace', fontSize: '26px', color: '#ffffff' }).setOrigin(0.5);
+      bg.on('pointerover', () => bg.setFillStyle(0xffffff, 0.3));
+      bg.on('pointerout', () => bg.setFillStyle(0xffffff, 0.16));
+      bg.on('pointerdown', (p, lx, ly, ev) => { ev.stopPropagation(); fn(); });
+      return [bg, tx];
+    };
+    const pauseControls = this.add.text(W / 2, 500,
+      'Space / Up / W — jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nP / Esc — pause / resume',
+      { fontFamily: 'monospace', fontSize: '20px', color: '#ffffff', align: 'center', lineSpacing: 7 }).setOrigin(0.5);
+    this.pauseOverlay.add([pauseDim, pauseTitle,
+      ...mkMenuBtn(285, 'Resume', () => this.resumeGame()),
+      ...mkMenuBtn(365, 'Restart', () => this.restartFromPause()),
+      pauseControls]);
 
     this.overlay = this.add.container(0, 0).setDepth(20);
     const dim = this.add.rectangle(0, 0, W, H, 0x000000, 0.55).setOrigin(0, 0);
     this.overlayTitle = this.add.text(W / 2, 230, 'GROK WALK', { fontFamily: 'monospace', fontSize: '56px', color: '#ffd7f2' }).setOrigin(0.5);
     this.overlayText = this.add.text(W / 2, 390,
-      'Space / Up / W — jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\n\nPress Space or tap to start',
+      'Space / Up / W — jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nP / Esc — pause\n\nPress Space or tap to start',
       { fontFamily: 'monospace', fontSize: '22px', color: '#ffffff', align: 'center', lineSpacing: 8 }).setOrigin(0.5);
     this.overlay.add([dim, this.overlayTitle, this.overlayText]);
 
@@ -70,8 +96,11 @@ class GameScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-X', () => this.attack());
     this.input.keyboard.on('keydown-K', () => this.smash());
     this.input.keyboard.on('keydown-C', () => this.smash());
-    this.input.keyboard.on('keydown-R', () => { if (this.state === 'over') this.restart(); });
+    this.input.keyboard.on('keydown-R', () => { if (this.state === 'over') this.restart(); else if (this.state === 'paused') this.restartFromPause(); });
+    this.input.keyboard.on('keydown-P', () => this.togglePause());
+    this.input.keyboard.on('keydown-ESC', () => this.togglePause());
     this.input.on('pointerdown', (p) => {
+      if (this.state === 'paused') return; // pause menu buttons handle themselves
       if (p.y > H - 110) return; // touch buttons handle themselves
       if (this.state !== 'play') this.primaryAction(); else this.attack();
     });
@@ -90,7 +119,7 @@ class GameScene extends Phaser.Scene {
     for (const [label, x, down, up] of btns) {
       const bg = this.add.circle(x, H - 55, 46, 0xffffff, 0.14).setDepth(15).setInteractive();
       const tx = this.add.text(x, H - 55, label, { fontFamily: 'monospace', fontSize: '15px', color: '#fff' }).setOrigin(0.5).setDepth(16);
-      bg.on('pointerdown', (p, lx, ly, ev) => { ev.stopPropagation(); if (this.state !== 'play') this.primaryAction(); else down(); });
+      bg.on('pointerdown', (p, lx, ly, ev) => { ev.stopPropagation(); if (this.state === 'paused') return; if (this.state !== 'play') this.primaryAction(); else down(); });
       if (up) { bg.on('pointerup', up); bg.on('pointerout', up); }
     }
   }
@@ -110,13 +139,53 @@ class GameScene extends Phaser.Scene {
 
   restart() { this.scene.restart(); }
 
+  togglePause() {
+    if (this.state === 'play') this.pauseGame();
+    else if (this.state === 'paused') this.resumeGame();
+  }
+
+  pauseGame() {
+    this.state = 'paused';
+    this.pausedAt = this.time.now;
+    // freeze everything: physics bodies, tweens, delayed calls, animations.
+    // update() already returns early when state !== 'play', so spawns,
+    // score, meter and gravity stop too.
+    this.physics.world.pause();
+    this.tweens.pauseAll();
+    this.time.paused = true;
+    this.anims.pauseAll();
+    this.pauseOverlay.setVisible(true);
+  }
+
+  resumeGame() {
+    if (this.state !== 'paused') return;
+    this.state = 'play';
+    // invulnerability is wall-clock based; shift it by the paused duration
+    if (this.invulnUntil > this.pausedAt) this.invulnUntil += this.time.now - this.pausedAt;
+    this.physics.world.resume();
+    this.tweens.resumeAll();
+    this.time.paused = false;
+    this.anims.resumeAll();
+    this.pauseOverlay.setVisible(false);
+  }
+
+  restartFromPause() {
+    // unfreeze global systems before restarting so the fresh scene
+    // doesn't inherit a paused physics world / clock / animation manager
+    this.physics.world.resume();
+    this.tweens.resumeAll();
+    this.time.paused = false;
+    this.anims.resumeAll();
+    this.restart();
+  }
+
   onGround() { return !this.airborne; }
 
   jump() {
     if (this.state !== 'play' || this.smashing || this.rolling) return;
     if (!this.airborne) {
       this.airborne = true;
-      this.player.setVelocityY(-1400); // apex ~426px = 59% of canvas height
+      this.player.setVelocityY(-1240); // apex ~324px simulated (was ~415px: could jump over everything)
       this.playAnim('jump');
     }
   }
