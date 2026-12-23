@@ -1,0 +1,277 @@
+import { W, H, GROUND_Y, SHEETS } from './config.js';
+
+class GameScene extends Phaser.Scene {
+  constructor() { super('game'); }
+
+  preload() {
+    for (const [key, s] of Object.entries(SHEETS))
+      this.load.spritesheet(key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
+    this.load.image('goblin', 'assets/goblin.png');
+  }
+
+  create() {
+    this.state = 'start';
+    this.score = 0; this.kills = 0; this.lives = 3; this.meter = 0;
+    this.speed = 320; this.distance = 0;
+    this.attacking = false; this.smashing = false; this.crouching = false;
+    this.invulnUntil = 0; this.spawnTimer = 0;
+
+    // background: gradient sky + scrolling ground stripes + distant silhouettes
+    const sky = this.add.graphics();
+    sky.fillGradientStyle(0x2a1e3f, 0x2a1e3f, 0x6b3a5e, 0x6b3a5e, 1);
+    sky.fillRect(0, 0, W, H);
+    this.hills = this.add.tileSprite(0, GROUND_Y - 60, W, 120, '__DEFAULT').setOrigin(0, 0).setAlpha(0);
+    this.groundGfx = this.add.graphics();
+    this.groundOffset = 0;
+
+    for (const [key, s] of Object.entries(SHEETS)) {
+      const rate = key === 'walk' || key === 'crouch' ? 12 : key === 'smash' ? 14 : 16;
+      this.anims.create({ key, frames: this.anims.generateFrameNumbers(key, { start: 0, end: s.frames - 1 }), frameRate: rate, repeat: (key === 'walk' || key === 'crouch') ? -1 : 0 });
+    }
+
+    this.player = this.physics.add.sprite(180, GROUND_Y, 'walk').setOrigin(0.5, 1);
+    this.player.setScale(0.85);
+    this.player.body.setSize(60, 170).setOffset(52, 50);
+    this.player.setCollideWorldBounds(false);
+    this.player.play('walk');
+
+    this.enemies = this.physics.add.group();
+    this.obstacles = this.physics.add.group();
+
+    this.physics.add.overlap(this.player, this.enemies, (p, e) => this.hitEnemy(e));
+    this.physics.add.overlap(this.player, this.obstacles, (p, o) => this.hitObstacle(o));
+
+    // HUD
+    const style = { fontFamily: 'monospace', fontSize: '22px', color: '#ffffff' };
+    this.hudScore = this.add.text(16, 12, '', style).setDepth(10);
+    this.hudLives = this.add.text(16, 42, '', style).setDepth(10);
+    this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
+    this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
+    this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
+
+    this.overlay = this.add.container(0, 0).setDepth(20);
+    const dim = this.add.rectangle(0, 0, W, H, 0x000000, 0.55).setOrigin(0, 0);
+    this.overlayTitle = this.add.text(W / 2, 170, 'GROK WALK', { fontFamily: 'monospace', fontSize: '56px', color: '#ffd7f2' }).setOrigin(0.5);
+    this.overlayText = this.add.text(W / 2, 300,
+      'Space / Up / W — jump\nDown / S — crouch\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\n\nPress Space or tap to start',
+      { fontFamily: 'monospace', fontSize: '22px', color: '#ffffff', align: 'center', lineSpacing: 8 }).setOrigin(0.5);
+    this.overlay.add([dim, this.overlayTitle, this.overlayText]);
+
+    // input
+    this.keys = this.input.keyboard.addKeys('SPACE,UP,W,DOWN,S,J,X,K,C,R');
+    this.input.keyboard.on('keydown-SPACE', () => this.primaryAction());
+    this.input.keyboard.on('keydown-UP', () => this.jump());
+    this.input.keyboard.on('keydown-W', () => this.jump());
+    this.input.keyboard.on('keydown-J', () => this.attack());
+    this.input.keyboard.on('keydown-X', () => this.attack());
+    this.input.keyboard.on('keydown-K', () => this.smash());
+    this.input.keyboard.on('keydown-C', () => this.smash());
+    this.input.keyboard.on('keydown-R', () => { if (this.state === 'over') this.restart(); });
+    this.input.on('pointerdown', (p) => {
+      if (p.y > H - 110) return; // touch buttons handle themselves
+      if (this.state !== 'play') this.primaryAction(); else this.attack();
+    });
+
+    this.makeTouchButtons();
+    this.updateHud();
+  }
+
+  makeTouchButtons() {
+    const btns = [
+      ['JUMP', 70, () => this.jump()],
+      ['CROUCH', 200, () => { this.touchCrouch = true; }, () => { this.touchCrouch = false; }],
+      ['SWING', W - 200, () => this.attack()],
+      ['SMASH', W - 70, () => this.smash()],
+    ];
+    for (const [label, x, down, up] of btns) {
+      const bg = this.add.circle(x, H - 55, 46, 0xffffff, 0.14).setDepth(15).setInteractive();
+      const tx = this.add.text(x, H - 55, label, { fontFamily: 'monospace', fontSize: '15px', color: '#fff' }).setOrigin(0.5).setDepth(16);
+      bg.on('pointerdown', (p, lx, ly, ev) => { ev.stopPropagation(); if (this.state !== 'play') this.primaryAction(); else down(); });
+      if (up) { bg.on('pointerup', up); bg.on('pointerout', up); }
+    }
+  }
+
+  primaryAction() {
+    if (this.state === 'start') { this.state = 'play'; this.overlay.setVisible(false); }
+    else if (this.state === 'over') this.restart();
+    else this.jump();
+  }
+
+  restart() { this.scene.restart(); }
+
+  onGround() { return this.player.y >= GROUND_Y - 2; }
+
+  jump() {
+    if (this.state !== 'play' || this.smashing) return;
+    if (this.onGround()) {
+      this.player.setVelocityY(-950);
+      this.player.play('jump', true);
+    }
+  }
+
+  attack() {
+    if (this.state !== 'play' || this.attacking || this.smashing) return;
+    this.attacking = true;
+    this.player.play('swing', true);
+    this.player.once('animationcomplete', () => { this.attacking = false; });
+    // hit window in front of her
+    this.time.delayedCall(150, () => {
+      for (const e of [...this.enemies.getChildren()]) {
+        if (e.active && Math.abs(e.x - this.player.x) < 190 && Math.abs(e.y - this.player.y) < 200) this.killEnemy(e);
+      }
+    });
+  }
+
+  smash() {
+    if (this.state !== 'play' || this.smashing || this.meter < 100) return;
+    this.meter = 0; this.smashing = true; this.attacking = false;
+    this.player.setVelocityY(0); this.player.y = GROUND_Y;
+    this.player.play('smash', true);
+    this.cameras.main.shake(350, 0.012);
+    this.time.delayedCall(550, () => {
+      for (const e of [...this.enemies.getChildren()]) if (e.active) this.killEnemy(e);
+      for (const o of [...this.obstacles.getChildren()]) if (o.active) o.destroy();
+      this.cameras.main.flash(180, 255, 220, 150);
+    });
+    this.player.once('animationcomplete', () => { this.smashing = false; });
+    this.updateHud();
+  }
+
+  killEnemy(e) {
+    this.kills++; this.score += 100;
+    this.meter = Math.min(100, this.meter + 18);
+    const t = this.add.text(e.x, e.y - 160, '+100', { fontFamily: 'monospace', fontSize: '20px', color: '#ffe27a' }).setOrigin(0.5);
+    this.tweens.add({ targets: t, y: t.y - 50, alpha: 0, duration: 600, onComplete: () => t.destroy() });
+    e.destroy();
+    this.updateHud();
+  }
+
+  hurt() {
+    const now = this.time.now;
+    if (now < this.invulnUntil || this.smashing) return;
+    this.invulnUntil = now + 1200;
+    this.lives--;
+    this.cameras.main.shake(200, 0.01);
+    this.player.setTint(0xff6666);
+    this.time.delayedCall(250, () => this.player.clearTint());
+    this.updateHud();
+    if (this.lives <= 0) this.gameOver();
+  }
+
+  hitEnemy(e) {
+    if (this.attacking || this.smashing) { this.killEnemy(e); return; }
+    if (this.time.now < this.invulnUntil) return;
+    e.destroy();
+    this.hurt();
+  }
+
+  hitObstacle(o) {
+    if (this.time.now < this.invulnUntil) return;
+    o.destroy();
+    this.hurt();
+  }
+
+  gameOver() {
+    this.state = 'over';
+    this.player.anims.stop();
+    this.overlayTitle.setText('GAME OVER');
+    this.overlayText.setText(`Score ${Math.floor(this.score)}   Kills ${this.kills}\nDistance ${Math.floor(this.distance)}m\n\nPress Space / R or tap to restart`);
+    this.overlay.setVisible(true);
+  }
+
+  spawn() {
+    const roll = Math.random();
+    if (roll < 0.45) {
+      const e = this.enemies.create(W + 80, GROUND_Y, 'goblin').setOrigin(0.5, 1);
+      e.setFlipX(true);
+      e.body.setAllowGravity(false);
+      e.body.setSize(60, 120).setOffset(22, 30);
+      e.setVelocityX(-(this.speed + 90));
+      this.tweens.add({ targets: e, y: GROUND_Y - 8, duration: 220, yoyo: true, repeat: -1 });
+    } else if (roll < 0.75) {
+      // ground obstacle: jump it
+      const o = this.obstacles.create(W + 60, GROUND_Y, '__DEFAULT').setOrigin(0.5, 1);
+      o.setDisplaySize(54, 74).setTint(0x8a5a3b);
+      o.body.setAllowGravity(false);
+      o.body.setSize(54, 74);
+      o.setVelocityX(-this.speed);
+      const label = this.add.text(0, 0, '🪨', { fontSize: '44px' }).setOrigin(0.5);
+      o.setData('label', label);
+    } else {
+      // overhead barrier: crouch under it
+      const o = this.obstacles.create(W + 60, GROUND_Y - 128, '__DEFAULT').setOrigin(0.5, 1);
+      o.setDisplaySize(90, 110).setTint(0x4a6b8a);
+      o.body.setAllowGravity(false);
+      o.body.setSize(90, 110);
+      o.setVelocityX(-this.speed);
+      const label = this.add.text(0, 0, '🪧', { fontSize: '44px' }).setOrigin(0.5);
+      o.setData('label', label);
+    }
+  }
+
+  updateHud() {
+    this.hudScore.setText(`Score ${Math.floor(this.score)}  Kills ${this.kills}`);
+    this.hudLives.setText('♥'.repeat(Math.max(0, this.lives)));
+    this.meterFill.width = 200 * this.meter / 100;
+    this.meterFill.setFillStyle(this.meter >= 100 ? 0xffe27a : 0xffcc33);
+  }
+
+  update(time, delta) {
+    const dt = delta / 1000;
+    // ground
+    this.groundOffset = (this.groundOffset + (this.state === 'play' ? this.speed * dt : 0)) % 64;
+    const g = this.groundGfx;
+    g.clear();
+    g.fillStyle(0x3d2b4f, 1); g.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+    g.fillStyle(0xffd7f2, 1); g.fillRect(0, GROUND_Y, W, 4);
+    g.fillStyle(0x54397a, 1);
+    for (let x = -this.groundOffset; x < W; x += 64) g.fillRect(x, GROUND_Y + 18, 34, 6);
+
+    if (this.state !== 'play') return;
+
+    this.speed = Math.min(640, this.speed + dt * 6);
+    this.distance += this.speed * dt / 50;
+    this.score += dt * 10;
+    this.meter = Math.min(100, this.meter + dt * 1.6);
+
+    // gravity / landing
+    if (!this.onGround()) this.player.setVelocityY(this.player.body.velocity.y + 2600 * dt);
+    if (this.player.y >= GROUND_Y) { this.player.y = GROUND_Y; this.player.setVelocityY(0); }
+
+    this.crouching = (this.keys.DOWN.isDown || this.keys.S.isDown || this.touchCrouch) && this.onGround() && !this.attacking && !this.smashing;
+    this.player.body.setSize(60, this.crouching ? 95 : 170);
+    this.player.body.setOffset(this.player.frame.width / 2 - 30, this.crouching ? 125 : 50);
+
+    if (!this.attacking && !this.smashing) {
+      const want = !this.onGround() ? 'jump' : this.crouching ? 'crouch' : 'walk';
+      if (this.player.anims.currentAnim?.key !== want) this.player.play(want, true);
+      if (want === 'jump') this.player.anims.pause(this.player.body.velocity.y < 0 ? this.player.anims.currentAnim.frames[6] : this.player.anims.currentAnim.frames[11]);
+    }
+    this.player.setAlpha(time < this.invulnUntil && Math.floor(time / 100) % 2 ? 0.45 : 1);
+
+    this.spawnTimer -= delta;
+    if (this.spawnTimer <= 0) {
+      this.spawn();
+      this.spawnTimer = Phaser.Math.Between(950, 1750) * (320 / this.speed);
+    }
+
+    for (const group of [this.enemies, this.obstacles]) {
+      for (const o of [...group.getChildren()]) {
+        const label = o.getData && o.getData('label');
+        if (label) label.setPosition(o.x, o.y - o.displayHeight / 2);
+        if (o.x < -120) { if (label) label.destroy(); o.destroy(); }
+      }
+    }
+    this.updateHud();
+  }
+}
+
+new Phaser.Game({
+  type: Phaser.AUTO,
+  width: W, height: H,
+  parent: 'game',
+  backgroundColor: '#2a1e3f',
+  physics: { default: 'arcade', arcade: { gravity: { y: 0 }, debug: false } },
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  scene: [GameScene],
+});
