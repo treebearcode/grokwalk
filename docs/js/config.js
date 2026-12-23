@@ -1,4 +1,4 @@
-export const W = 960, H = 540, GROUND_Y = 470;
+export const W = 960, H = 720, GROUND_Y = 620;
 // scale: per-animation display scale so body size matches the walk
 // reference (walk content ~210px tall in-frame). Swing content is
 // bulkier/wider and reads bigger, so it is shrunk a bit; roll content

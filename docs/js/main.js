@@ -48,11 +48,12 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
+    this.add.text(W - 16, 12, 'v-jump2', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     this.overlay = this.add.container(0, 0).setDepth(20);
     const dim = this.add.rectangle(0, 0, W, H, 0x000000, 0.55).setOrigin(0, 0);
-    this.overlayTitle = this.add.text(W / 2, 170, 'GROK WALK', { fontFamily: 'monospace', fontSize: '56px', color: '#ffd7f2' }).setOrigin(0.5);
-    this.overlayText = this.add.text(W / 2, 300,
+    this.overlayTitle = this.add.text(W / 2, 230, 'GROK WALK', { fontFamily: 'monospace', fontSize: '56px', color: '#ffd7f2' }).setOrigin(0.5);
+    this.overlayText = this.add.text(W / 2, 390,
       'Space / Up / W — jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\n\nPress Space or tap to start',
       { fontFamily: 'monospace', fontSize: '22px', color: '#ffffff', align: 'center', lineSpacing: 8 }).setOrigin(0.5);
     this.overlay.add([dim, this.overlayTitle, this.overlayText]);
@@ -113,7 +114,7 @@ class GameScene extends Phaser.Scene {
   jump() {
     if (this.state !== 'play' || this.smashing || this.rolling) return;
     if (this.onGround()) {
-      this.player.setVelocityY(-1300);
+      this.player.setVelocityY(-1400); // apex ~426px = 59% of canvas height
       this.playAnim('jump');
     }
   }
@@ -205,21 +206,22 @@ class GameScene extends Phaser.Scene {
       e.setVelocityX(-(this.speed + 90));
       this.tweens.add({ targets: e, y: GROUND_Y - 8, duration: 220, yoyo: true, repeat: -1 });
     } else if (roll < 0.75) {
-      // ground obstacle: jump it
-      const o = this.obstacles.create(W + 60, GROUND_Y, '__DEFAULT').setOrigin(0.5, 1);
-      o.setDisplaySize(48, 60).setTint(0x8a5a3b);
+      // ground obstacle: jump it (visual 44x48, forgiving 30x36 hitbox)
+      const o = this.add.rectangle(W + 60, GROUND_Y, 44, 48, 0x8a5a3b).setOrigin(0.5, 1);
+      this.physics.add.existing(o); this.obstacles.add(o);
       o.body.setAllowGravity(false);
-      o.body.setSize(48, 60);
-      o.setVelocityX(-this.speed);
+      o.body.setSize(30, 36); o.body.setOffset(7, 12);
+      o.body.setVelocityX(-this.speed);
       const label = this.add.text(0, 0, '🪨', { fontSize: '44px' }).setOrigin(0.5);
       o.setData('label', label);
     } else {
-      // overhead barrier: roll under it
-      const o = this.obstacles.create(W + 60, GROUND_Y - 118, '__DEFAULT').setOrigin(0.5, 1);
-      o.setDisplaySize(76, 110).setTint(0x4a6b8a);
+      // overhead barrier: roll under it (visual 70x120, bottom 105px up;
+      // forgiving 44x100 hitbox, bottom 115px up: standing 135 hits, roll 55 clears by 60)
+      const o = this.add.rectangle(W + 60, GROUND_Y - 105, 70, 120, 0x4a6b8a).setOrigin(0.5, 1);
+      this.physics.add.existing(o); this.obstacles.add(o);
       o.body.setAllowGravity(false);
-      o.body.setSize(76, 110);
-      o.setVelocityX(-this.speed);
+      o.body.setSize(44, 100); o.body.setOffset(13, 10);
+      o.body.setVelocityX(-this.speed);
       const label = this.add.text(0, 0, '🪧', { fontSize: '44px' }).setOrigin(0.5);
       o.setData('label', label);
     }
@@ -251,11 +253,12 @@ class GameScene extends Phaser.Scene {
     this.meter = Math.min(100, this.meter + dt * 1.6);
 
     // gravity / landing
-    if (!this.onGround()) this.player.setVelocityY(this.player.body.velocity.y + 3000 * dt);
+    if (!this.onGround()) this.player.setVelocityY(this.player.body.velocity.y + 2300 * dt);
     if (this.player.y >= GROUND_Y) { this.player.y = GROUND_Y; this.player.setVelocityY(0); }
 
-    this.player.body.setSize(60, this.rolling ? 80 : 170);
-    this.player.body.setOffset(this.player.frame.width / 2 - 30, this.rolling ? 140 : 50);
+    const bw = 48 / this.player.scaleX, bh = (this.rolling ? 55 : 135) / this.player.scaleY;
+    this.player.body.setSize(bw, bh);
+    this.player.body.setOffset((this.player.frame.width - bw) / 2, this.player.frame.height - bh);
 
     if (!this.attacking && !this.smashing && !this.rolling) {
       const want = !this.onGround() ? 'jump' : 'walk';
@@ -267,16 +270,16 @@ class GameScene extends Phaser.Scene {
     this.spawnIn -= this.speed * dt;
     if (this.spawnIn <= 0) {
       this.spawn();
-      // gap in px scales with speed: always >=1.25s between spawns,
+      // gap in px scales with speed: always >=1.5s between spawns,
       // so landing from a jump / finishing a roll always leaves reaction time
-      this.spawnIn = this.speed * Phaser.Math.FloatBetween(1.25, 1.85);
+      this.spawnIn = this.speed * Phaser.Math.FloatBetween(1.5, 2.1);
     }
 
     for (const group of [this.enemies, this.obstacles]) {
       for (const o of [...group.getChildren()]) {
-        o.setVelocityX(group === this.enemies ? -(this.speed + 90) : -this.speed);
+        if (group === this.enemies) o.setVelocityX(-(this.speed + 90)); else o.body.setVelocityX(-this.speed);
         const label = o.getData && o.getData('label');
-        if (label) label.setPosition(o.x, o.y - o.displayHeight / 2);
+        if (label) label.setPosition(o.x, o.y - o.height / 2);
         if (o.x < -120) { if (label) label.destroy(); o.destroy(); }
       }
     }
