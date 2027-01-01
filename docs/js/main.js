@@ -1,4 +1,4 @@
-import { W, H, GROUND_Y, GRAVITY, JUMP_VEL, HIGH_JUMP_VEL, BG, FLAIR, SHEETS, ENEMIES, OBSTACLES } from './config.js';
+import { W, H, GROUND_Y, GRAVITY, JUMP_VEL, HIGH_JUMP_VEL, BG, FLAIR, SHEETS, ENEMIES, OBSTACLES, TRAPS } from './config.js';
 
 class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
@@ -10,6 +10,8 @@ class GameScene extends Phaser.Scene {
       this.load.spritesheet('enemy-' + key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
     for (const [key, s] of Object.entries(OBSTACLES))
       this.load.spritesheet('obstacle-' + key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
+    this.load.spritesheet('dragon', TRAPS.dragon.file, { frameWidth: TRAPS.dragon.fw, frameHeight: TRAPS.dragon.fh });
+    this.load.image('spike-pit', TRAPS.pit.file);
     this.load.image('wall-tile', 'assets/wall-tile.jpg');
     for (const [key, s] of Object.entries(FLAIR))
       this.load.image('flair-' + key, s.file);
@@ -38,15 +40,18 @@ class GameScene extends Phaser.Scene {
     // measured from the last pre-placed piece (spawn point W+140)
     this.spawnFlair(260); this.spawnFlair(820);
     this.nextFlairIn = Phaser.Math.Between(220, 820);
-    if (!this.textures.exists('floor')) {
-      const g = this.make.graphics({ x: 0, y: 0 }, false);
-      g.fillStyle(0x4a4453, 1); g.fillRect(0, 0, 128, H - GROUND_Y);
-      g.fillStyle(0x5a5468, 1); g.fillRect(0, 0, 128, 8);
-      g.lineStyle(3, 0x38323f, 1); g.lineBetween(0, 0, 0, H - GROUND_Y);
-      g.lineStyle(2, 0x403a4a, 1); g.lineBetween(0, 46, 128, 46);
-      g.generateTexture('floor', 128, H - GROUND_Y); g.destroy();
-    }
-    this.floor = this.add.tileSprite(0, GROUND_Y, W, H - GROUND_Y, 'floor').setOrigin(0, 0).setDepth(-1);
+    // floor: scrolling stone segments (128px code-drawn seamless tile)
+    // so a spike-pit segment can occasionally replace two of them.
+    // Segments scroll at world speed in updateFloor().
+    this.makeFloorTexture();
+    this.makeFireTexture();
+    this.floorSegs = [];
+    this.pitQueued = false;
+    this.dragons = [];
+    this.particles = [];
+    this.lastSpawnKind = null;
+    let fx = -128;
+    while (fx < W + 140) fx += this.addFloorSegment(fx);
     this.add.rectangle(0, GROUND_Y - 3, W, 6, 0x000000, 0.28).setOrigin(0, 0).setDepth(0);
     this.makePickupTextures();
 
@@ -81,7 +86,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-bg1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-traps1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -102,7 +107,7 @@ class GameScene extends Phaser.Scene {
       return [bg, tx];
     };
     const pauseControls = this.add.text(W / 2, 500,
-      'Space / Up / W — jump · Shift / F — high jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nP / Esc — pause / resume',
+      'Space / Up / W — jump · Shift / F — high jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nDragon fire — roll under high, jump low · jump spike pits\nP / Esc — pause / resume',
       { fontFamily: 'monospace', fontSize: '20px', color: '#ffffff', align: 'center', lineSpacing: 7 }).setOrigin(0.5);
     this.pauseOverlay.add([pauseDim, pauseTitle,
       ...mkMenuBtn(285, 'Resume', () => this.resumeGame()),
@@ -113,7 +118,7 @@ class GameScene extends Phaser.Scene {
     const dim = this.add.rectangle(0, 0, W, H, 0x000000, 0.55).setOrigin(0, 0);
     this.overlayTitle = this.add.text(W / 2, 230, 'GROK WALK', { fontFamily: 'monospace', fontSize: '56px', color: '#ffd7f2' }).setOrigin(0.5);
     this.overlayText = this.add.text(W / 2, 390,
-      'Space / Up / W — jump · Shift / F — high jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nP / Esc — pause\n\nPress Space or tap to start',
+      'Space / Up / W — jump · Shift / F — high jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nDragon fire — roll under high, jump low · jump spike pits\nP / Esc — pause\n\nPress Space or tap to start',
       { fontFamily: 'monospace', fontSize: '22px', color: '#ffffff', align: 'center', lineSpacing: 8 }).setOrigin(0.5);
     this.overlay.add([dim, this.overlayTitle, this.overlayText]);
 
@@ -141,6 +146,7 @@ class GameScene extends Phaser.Scene {
 
     this.makeTouchButtons();
     this.updateHud();
+    window.__grokwalk = this; // headless verification hook
   }
 
   makeGlowTexture() {
@@ -175,6 +181,293 @@ class GameScene extends Phaser.Scene {
       piece.glowY = y - cfg.h * 0.32;
     }
     this.flair.push(piece);
+  }
+
+  // seamless 128px stone floor tile: slab rows with offset joints
+  // (period 128, joints on the tile edge wrap), seeded speckles kept
+  // off the edges so segments butt without a visible seam.
+  makeFloorTexture() {
+    if (this.textures.exists('floor')) return;
+    const g = this.make.graphics({ x: 0, y: 0 }, false);
+    const fh = H - GROUND_Y;
+    g.fillStyle(0x453f52, 1); g.fillRect(0, 0, 128, fh);
+    g.fillStyle(0x5d5570, 1); g.fillRect(0, 0, 128, 14);          // top slab face
+    g.fillStyle(0x7d7394, 1); g.fillRect(0, 0, 128, 3);           // worn top edge
+    g.fillStyle(0x332e40, 1); g.fillRect(0, 14, 128, 3);          // under-lip shadow
+    g.fillStyle(0x3b3548, 1); g.fillRect(0, 48, 128, 3); g.fillRect(0, 78, 128, 3);
+    g.fillStyle(0x373145, 1);
+    for (const x of [0, 64]) g.fillRect(x, 0, 3, 48);
+    for (const x of [32, 96]) g.fillRect(x, 48, 3, 30);
+    for (const x of [0, 64]) g.fillRect(x, 78, 3, fh - 78);
+    let seed = 1234567;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    for (let i = 0; i < 110; i++) {
+      g.fillStyle(rnd() < 0.5 ? 0x554d68 : 0x393344, 0.55);
+      g.fillRect(4 + rnd() * 118, 4 + rnd() * (fh - 8), 2 + rnd() * 3, 2);
+    }
+    g.lineStyle(1, 0x2e2938, 0.8);
+    g.lineBetween(18, 58, 30, 66); g.lineBetween(30, 66, 27, 74);
+    g.lineBetween(88, 24, 98, 31); g.lineBetween(98, 31, 95, 39);
+    g.generateTexture('floor', 128, fh); g.destroy();
+  }
+
+  // append one floor segment at x; returns its width. A queued pit
+  // takes the next offscreen slot (256px, spike slab inset with its
+  // rim at the ground line) instead of two stone segments.
+  addFloorSegment(x) {
+    if (this.pitQueued && x >= W - 160) {
+      this.pitQueued = false;
+      const img = this.add.image(x, GROUND_Y - 8, 'spike-pit').setOrigin(0, 0).setDepth(-1);
+      img.setDisplaySize(TRAPS.pit.segW, TRAPS.pit.displayH);
+      this.floorSegs.push({ img, x, w: TRAPS.pit.segW, kind: 'pit' });
+      return TRAPS.pit.segW;
+    }
+    const img = this.add.image(x, GROUND_Y, 'floor').setOrigin(0, 0).setDepth(-1);
+    this.floorSegs.push({ img, x, w: 128, kind: 'stone' });
+    return 128;
+  }
+
+  updateFloor(dt) {
+    for (const s of [...this.floorSegs]) {
+      s.x -= this.speed * dt;
+      s.img.x = s.x;
+      if (s.x + s.w < -10) { s.img.destroy(); this.floorSegs.splice(this.floorSegs.indexOf(s), 1); }
+    }
+    let right = this.floorSegs.length ? Math.max(...this.floorSegs.map(s => s.x + s.w)) : -128;
+    while (right < W + 140) right += this.addFloorSegment(right);
+    // spike pit: grounded feet inside the spike bed take damage
+    // (hurt() applies invulnerability / smash immunity)
+    for (const s of this.floorSegs) {
+      if (s.kind !== 'pit') continue;
+      const centre = s.x + s.w / 2;
+      if (Math.abs(this.player.x - centre) < TRAPS.pit.hazardHalfW && this.player.y >= GROUND_Y - 6) this.hurt();
+    }
+  }
+
+  queuePit() { this.pitQueued = true; }
+
+  makeFireTexture() {
+    if (this.textures.exists('fire-dot')) return;
+    const c = this.textures.createCanvas('fire-dot', 64, 64);
+    const ctx = c.getContext();
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.4, 'rgba(255,255,255,0.75)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, 64, 64);
+    c.refresh();
+  }
+
+  // dragon-head wall ornament trap. Mounted on the wall layer
+  // (depth 1, behind obstacles/player) but scrolls at world speed
+  // like other obstacles. Random mount: high = roll under the flame,
+  // low = jump over it. Cycle idle -> charge -> spit -> cooldown,
+  // triggered by distance so the danger window is ~0.5s at any speed
+  // (see TRAPS in config.js). Unbreakable: swings clang off it.
+  spawnDragon(mount = Math.random() < 0.5 ? 'high' : 'low') {
+    const cfg = TRAPS.dragon;
+    const mouthY = mount === 'high' ? cfg.highMouthY : cfg.lowMouthY;
+    const spitX = 464 + this.speed * 0.7;
+    const chargeX = spitX + this.speed * cfg.chargeTime;
+    const x = Math.max(W + 150, chargeX + 70);
+    const img = this.add.sprite(x, mouthY - cfg.mouthDy, 'dragon').setDepth(1);
+    img.setDisplaySize(cfg.displayH * cfg.fw / cfg.fh, cfg.displayH);
+    img.setFrame(0);
+    const glow = this.add.image(x, mouthY, 'torch-glow').setDepth(5)
+      .setBlendMode(Phaser.BlendModes.ADD).setTint(0xff7722).setAlpha(0);
+    const jetGlow = this.add.image(x, mouthY, 'torch-glow').setDepth(4)
+      .setBlendMode(Phaser.BlendModes.ADD).setTint(0xff6611).setAlpha(0);
+    const d = {
+      img, glow, jetGlow, mount, mouthY, x, state: 'idle', t: 0,
+      chargeX, spitX, phase: Math.random() * Math.PI * 2,
+      clangReadyAt: 0, fireAcc: 0, emberAcc: 0,
+    };
+    this.dragons.push(d);
+    return d;
+  }
+
+  // current flame-jet length: fast ignition growth, die-down shrink
+  // in the last 0.25s of the spit
+  jetLenNow(d) {
+    if (d.state !== 'spit') return 0;
+    const cfg = TRAPS.dragon;
+    const grow = Math.min(1, d.t / 0.16);
+    const dieT = Phaser.Math.Clamp((d.t - (cfg.spitTime - 0.25)) / 0.25, 0, 1);
+    return cfg.jetLen * grow * (1 - 0.35 * dieT * dieT);
+  }
+
+  updateDragons(dt, time) {
+    const cfg = TRAPS.dragon;
+    for (const d of [...this.dragons]) {
+      d.x -= this.speed * dt;
+      d.t += dt;
+      if (d.state === 'idle' && d.x <= d.chargeX) { d.state = 'charge'; d.t = 0; d.img.setFrame(1); }
+      else if (d.state === 'charge' && d.t >= cfg.chargeTime) { d.state = 'spit'; d.t = 0; d.img.setFrame(2); }
+      else if (d.state === 'spit' && d.t >= cfg.spitTime) { d.state = 'cooldown'; d.t = 0; d.img.setFrame(0); }
+
+      const flick = Math.sin(time / 43 + d.phase) * 0.5 + Math.sin(time / 19 + d.phase * 3.1) * 0.5;
+      const shake = d.state === 'charge' && d.t > 0.5 ? 2 : d.state === 'spit' ? 1.4 : 0;
+      d.img.x = d.x + (shake ? Phaser.Math.FloatBetween(-shake, shake) : 0);
+      d.img.y = d.mouthY - cfg.mouthDy + (shake ? Phaser.Math.FloatBetween(-shake, shake) * 0.6 : 0);
+      d.glow.x = d.x; d.glow.y = d.mouthY;
+
+      if (d.state === 'charge') {
+        const p = d.t / cfg.chargeTime;
+        d.glow.setAlpha(0.18 + 0.6 * p + flick * 0.08).setScale(0.7 + 1.15 * p + flick * 0.08);
+        d.jetGlow.setAlpha(0);
+        d.emberAcc += dt * (6 + 26 * p);
+        while (d.emberAcc >= 1) { d.emberAcc -= 1; this.spawnEmber(d.x - 8, d.mouthY, true); }
+      } else if (d.state === 'spit') {
+        const len = this.jetLenNow(d);
+        d.glow.setAlpha(0.8 + flick * 0.18).setScale(2.1 + flick * 0.25);
+        d.jetGlow.setPosition(d.x - len / 2, d.mouthY)
+          .setScale(Math.max(0.1, len / 110), 0.85 + flick * 0.1)
+          .setAlpha(0.3 + flick * 0.09);
+        d.fireAcc += dt * 270;
+        while (d.fireAcc >= 1) { d.fireAcc -= 1; this.spawnFireParticle(d); }
+        d.emberAcc += dt * 38;
+        while (d.emberAcc >= 1) { d.emberAcc -= 1; this.spawnEmber(d.x - Phaser.Math.Between(0, 200), d.mouthY + Phaser.Math.Between(-14, 14), false); }
+        // damage: rectangle matching the jet core, spit only
+        const b = this.player.body;
+        if (b.x < d.x + 6 && b.x + b.width > d.x - len &&
+            b.y < d.mouthY + cfg.jetHalfH && b.y + b.height > d.mouthY - cfg.jetHalfH) this.hurt();
+      } else if (d.state === 'cooldown') {
+        d.glow.setAlpha(Math.max(0, 0.45 - d.t * 0.75)).setScale(1.4);
+        d.jetGlow.setAlpha(0);
+        if (d.t < 0.5) {
+          d.emberAcc += dt * 12;
+          while (d.emberAcc >= 1) { d.emberAcc -= 1; this.spawnEmber(d.x - 8, d.mouthY, true); }
+        }
+      } else {
+        d.glow.setAlpha(0); d.jetGlow.setAlpha(0);
+      }
+
+      if (d.x < -200) {
+        d.img.destroy(); d.glow.destroy(); d.jetGlow.destroy();
+        this.dragons.splice(this.dragons.indexOf(d), 1);
+      }
+    }
+  }
+
+  // pooled soft-dot particles (fire / embers / smoke / clang sparks)
+  spawnParticle(o) {
+    let p = this.particles.find(q => !q.active);
+    if (!p) {
+      if (this.particles.length >= 540) return null;
+      p = { img: this.add.image(0, 0, 'fire-dot').setDepth(6), active: false };
+      this.particles.push(p);
+    }
+    Object.assign(p, {
+      active: true, age: 0, drag: 0.55, buoy: 0, turb: 0, grav: 0,
+      phase: Math.random() * Math.PI * 2, stretch: 1, alpha0: 0.8,
+      colors: null, flicker: 0,
+    }, o);
+    p.img.setVisible(true).setPosition(p.x, p.y).setDepth(p.depth ?? 6)
+      .setBlendMode(p.smoke ? Phaser.BlendModes.NORMAL : Phaser.BlendModes.ADD)
+      .setTint(p.colors ? p.colors[0] : p.color);
+    return p;
+  }
+
+  // one flame-jet particle: layered white/yellow core, orange mid,
+  // red-orange outer shell, occasional smoke. Velocity carries the
+  // world scroll so the jet extends ~260px from the moving mouth;
+  // size swells then tapers to the tip, colour cools with age.
+  spawnFireParticle(d) {
+    const gauss = () => (Math.random() + Math.random() - 1);
+    const roll = Math.random();
+    let layer;
+    if (roll < 0.08) layer = { spread: 15, size: [46, 72], vel: [150, 260], life: [0.7, 1.0], alpha0: 0.15, smoke: true, colors: [0x554a5e, 0x453d4e, 0x37303f] };
+    else if (roll < 0.38) layer = { spread: 5, size: [15, 23], vel: [740, 910], life: [0.42, 0.54], alpha0: 0.9, colors: [0xfff6c9, 0xffe27a, 0xffa726, 0xff5722] };
+    else if (roll < 0.78) layer = { spread: 11, size: [25, 39], vel: [610, 770], life: [0.46, 0.6], alpha0: 0.72, colors: [0xffe27a, 0xffa726, 0xff6d00, 0xe64a19] };
+    else layer = { spread: 19, size: [38, 56], vel: [490, 650], life: [0.5, 0.68], alpha0: 0.5, colors: [0xffa726, 0xff6d00, 0xe64a19, 0xb23c17] };
+    this.spawnParticle({
+      kind: 'fire', smoke: !!layer.smoke, depth: layer.smoke ? 5 : 6,
+      x: d.x - 12 + Math.random() * 12,
+      y: d.mouthY + gauss() * layer.spread,
+      vx: -(this.speed * 0.85 + Phaser.Math.FloatBetween(layer.vel[0], layer.vel[1]) * 0.78),
+      vy: gauss() * 42,
+      life: Phaser.Math.FloatBetween(layer.life[0], layer.life[1]),
+      size: Phaser.Math.FloatBetween(layer.size[0], layer.size[1]),
+      alpha0: layer.alpha0, colors: layer.colors,
+      drag: 0.35, buoy: layer.smoke ? -55 : -38, turb: 260, stretch: 1.9, flicker: 0.22,
+    });
+  }
+
+  spawnEmber(x, y, rising) {
+    this.spawnParticle({
+      kind: 'ember',
+      x, y,
+      vx: -(this.speed * (rising ? 0.45 : 0.9) + Phaser.Math.FloatBetween(30, rising ? 90 : 300)),
+      vy: Phaser.Math.FloatBetween(-125, rising ? -45 : -25),
+      life: Phaser.Math.FloatBetween(0.55, 1.25),
+      size: Phaser.Math.FloatBetween(3, 6.5),
+      alpha0: 0.95, color: Math.random() < 0.5 ? 0xffc933 : 0xff8f00,
+      drag: 0.85, buoy: -60, turb: 90, flicker: 0.55,
+    });
+  }
+
+  clangDragon(d) {
+    const now = this.time.now;
+    if (now < d.clangReadyAt) return;
+    d.clangReadyAt = now + 450;
+    for (let i = 0; i < 16; i++) {
+      this.spawnParticle({
+        kind: 'spark',
+        x: d.x - 42, y: d.mouthY - 14,
+        vx: Phaser.Math.FloatBetween(-300, 190) - this.speed * 0.4,
+        vy: Phaser.Math.FloatBetween(-330, 70),
+        life: Phaser.Math.FloatBetween(0.32, 0.58),
+        size: Phaser.Math.FloatBetween(3, 5.5),
+        alpha0: 1, color: Math.random() < 0.5 ? 0xffe27a : 0xffffff,
+        drag: 0.15, grav: 950, stretch: 1.6,
+      });
+    }
+    const t = this.add.text(d.x, d.mouthY - 102, 'CLANG', { fontFamily: 'monospace', fontSize: '17px', color: '#cfd8ff' }).setOrigin(0.5).setDepth(7);
+    this.tweens.add({ targets: t, y: t.y - 34, alpha: 0, duration: 480, onComplete: () => t.destroy() });
+    this.clangSound();
+  }
+
+  clangSound() {
+    try {
+      this.audioCtx = this.audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const ctx = this.audioCtx;
+      if (ctx.state === 'suspended') ctx.resume();
+      for (const [freq, gain] of [[1244, 0.05], [1866, 0.035], [2489, 0.022], [3322, 0.012]]) {
+        const osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.type = 'triangle'; osc.frequency.value = freq * Phaser.Math.FloatBetween(0.98, 1.02);
+        g.gain.setValueAtTime(gain, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.22);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(); osc.stop(ctx.currentTime + 0.24);
+      }
+    } catch (e) { /* visual clang only */ }
+  }
+
+  updateParticles(dt, time) {
+    for (const p of this.particles) {
+      if (!p.active) continue;
+      p.age += dt;
+      if (p.age >= p.life) { p.active = false; p.img.setVisible(false); continue; }
+      const t = p.age / p.life;
+      p.vx += (-this.speed - p.vx) * p.drag * dt;
+      p.vy += (p.buoy + p.grav + Math.sin(p.age * 17 + p.phase) * p.turb) * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      // swell then taper; alpha in fast, out over the last 45%
+      const sizeCurve = p.kind === 'fire'
+        ? (0.55 + 0.85 * Math.min(1, t / 0.45)) * (1 - 0.68 * Math.max(0, (t - 0.55) / 0.45))
+        : 1 - 0.4 * t;
+      const size = p.size * sizeCurve;
+      const fade = Math.min(1, t / 0.08) * (t > 0.68 ? 1 - (t - 0.68) / 0.32 : 1);
+      const flick = 1 - p.flicker / 2 + p.flicker * (0.5 + 0.5 * Math.sin(time / 27 + p.phase * 7));
+      p.img.setPosition(p.x, p.y)
+        .setScale(size * p.stretch / 64, size / 64)
+        .setAlpha(p.alpha0 * fade * flick);
+      if (p.colors) {
+        const idx = Math.min(p.colors.length - 1, Math.floor(t * p.colors.length));
+        p.img.setTint(p.colors[idx]);
+      }
+    }
   }
 
   makeTouchButtons() {
@@ -280,6 +573,10 @@ class GameScene extends Phaser.Scene {
       }
       for (const o of [...this.obstacles.getChildren()]) {
         if (o.active && !o.getData('broken') && Math.abs(o.x - this.player.x) < 200 && Math.abs(o.y - this.player.y) < 230) this.breakObstacle(o);
+      }
+      // dragon ornament is unbreakable: swing clangs off with sparks
+      for (const d of this.dragons) {
+        if (Math.abs(d.x - this.player.x) < 205 && Math.abs(d.mouthY - this.player.y) < 250) this.clangDragon(d);
       }
     });
   }
@@ -397,9 +694,21 @@ class GameScene extends Phaser.Scene {
     return Object.keys(table)[0];
   }
 
+  // spawn director: returns seconds until the next spawn. Traps
+  // (dragon 10%, pit 10%) get a longer fairness gap after them and
+  // never spawn back-to-back.
   spawn() {
     const roll = Math.random();
-    if (roll < 0.45) {
+    let kind = roll < 0.38 ? 'enemy'
+      : roll < 0.62 ? 'ground'
+      : roll < 0.80 ? 'hanging'
+      : roll < 0.90 ? 'dragon' : 'pit';
+    const isTrap = kind === 'dragon' || kind === 'pit';
+    if (isTrap && (this.lastSpawnKind === 'dragon' || this.lastSpawnKind === 'pit')) kind = 'enemy';
+    this.lastSpawnKind = kind;
+    if (kind === 'dragon') this.spawnDragon();
+    else if (kind === 'pit') this.queuePit();
+    else if (kind === 'enemy') {
       const type = this.pickWeighted(ENEMIES);
       const cfg = ENEMIES[type];
       const e = this.enemies.create(W + 110, GROUND_Y, 'enemy-' + type).setOrigin(0.5, 1).setDepth(3);
@@ -417,7 +726,6 @@ class GameScene extends Phaser.Scene {
       // it or break it (visual bottom cfg.bottom px up; padB shifts
       // the sprite so the artwork, not the frame, sits at bottom).
       // Both breakable by swing.
-      const kind = roll < 0.75 ? 'ground' : 'hanging';
       const types = Object.keys(OBSTACLES).filter(k => OBSTACLES[k].kind === kind);
       const type = types[Math.floor(Math.random() * types.length)];
       const cfg = OBSTACLES[type];
@@ -437,6 +745,8 @@ class GameScene extends Phaser.Scene {
       if (kind === 'ground') this.addShadow(o, cfg.hitW + 44);
       o.body.setVelocityX(-this.speed);
     }
+    return (kind === 'dragon' || kind === 'pit')
+      ? Phaser.Math.FloatBetween(2.3, 2.9) : Phaser.Math.FloatBetween(1.5, 2.1);
   }
 
   addShadow(obj, w) {
@@ -508,13 +818,13 @@ class GameScene extends Phaser.Scene {
         const n = Math.sin(time / 90 + f.phase) * 0.5 + Math.sin(time / 37 + f.phase * 2.7) * 0.5;
         f.glow.setAlpha(0.75 + n * 0.25).setScale(1.6 + n * 0.14);
       }
+      this.updateParticles(dt, time);
     }
     if (this.state === 'play') {
       // tilePosition is in texture px, so divide by tileScale for a
       // true 0.25x on-screen parallax; flair moves at the same rate
       const wallDx = this.speed * BG.parallax * dt;
       this.bg.tilePositionX += wallDx / BG.wallTileScale;
-      this.floor.tilePositionX += this.speed * dt;
       for (const f of [...this.flair]) {
         f.img.x -= wallDx;
         if (f.glow) f.glow.x = f.img.x;
@@ -558,11 +868,14 @@ class GameScene extends Phaser.Scene {
 
     this.spawnIn -= this.speed * dt;
     if (this.spawnIn <= 0) {
-      this.spawn();
-      // gap in px scales with speed: always >=1.5s between spawns,
-      // so landing from a jump / finishing a roll always leaves reaction time
-      this.spawnIn = this.speed * Phaser.Math.FloatBetween(1.5, 2.1);
+      // gap in px scales with speed: always >=1.5s between spawns
+      // (>=2.3s after a trap), so landing from a jump / finishing a
+      // roll always leaves reaction time
+      this.spawnIn = this.speed * this.spawn();
     }
+
+    this.updateFloor(dt);
+    this.updateDragons(dt, time);
 
     for (const e of [...this.enemies.getChildren()]) {
       const cfg = ENEMIES[e.getData('type')];

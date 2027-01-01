@@ -17,6 +17,14 @@ disheveled (erratic speed), fent-fold (slow, low), neckbeard brute
 barricade, grain sacks, tavern sign, chandelier) break when swung.
 Score from distance + kills; speed ramps up.
 
+## Traps (unbreakable)
+Dragon-head wall ornament: idle, glow charge telegraph (0.8s), then a
+particle flame jet (1.2s, ~260px). High mount = roll under the flame,
+low mount = jump over it; swings clang off with sparks. Spike pits
+occasionally replace a stretch of the segmented stone floor — jump
+them, grounded feet in the spikes take damage. Traps never spawn
+back-to-back and get a longer fairness gap after them.
+
 ## Animations
 Frames extracted from generated video clips (Grok, enemy walks, obstacle breaks),
 magenta chroma-keyed into sprite sheets in `docs/assets/`.
