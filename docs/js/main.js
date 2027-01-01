@@ -12,7 +12,8 @@ class GameScene extends Phaser.Scene {
       this.load.spritesheet('obstacle-' + key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
     this.load.spritesheet('dragon', TRAPS.dragon.file, { frameWidth: TRAPS.dragon.fw, frameHeight: TRAPS.dragon.fh });
     this.load.spritesheet('flame', TRAPS.dragon.flame.file, { frameWidth: TRAPS.dragon.flame.fw, frameHeight: TRAPS.dragon.flame.fh });
-    this.load.image('spike-pit', TRAPS.pit.file);
+    this.load.image('spike-pit', TRAPS.pit.spike.file);
+    this.load.image('endless-pit', TRAPS.pit.endless.file);
     this.load.image('wall-tile', 'assets/wall-tile.jpg');
     for (const [key, s] of Object.entries(FLAIR))
       this.load.image('flair-' + key, s.file);
@@ -23,7 +24,7 @@ class GameScene extends Phaser.Scene {
     this.score = 0; this.kills = 0; this.lives = 3; this.meter = 0;
     this.speed = 320; this.distance = 0;
     this.attacking = false; this.smashing = false; this.rolling = false;
-    this.airborne = false;
+    this.airborne = false; this.falling = null; // pit fall state
     this.invulnUntil = 0; this.spawnIn = 600; // px until next spawn
     this.pickupIn = 8; // seconds to first coin (then 12-20s, 10% heart)
 
@@ -87,7 +88,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-traps2', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-pit1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -108,7 +109,7 @@ class GameScene extends Phaser.Scene {
       return [bg, tx];
     };
     const pauseControls = this.add.text(W / 2, 500,
-      'Space / Up / W — jump · Shift / F — high jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nDragon fire — roll under high, jump low · jump spike pits\nP / Esc — pause / resume',
+      'Space / Up / W — jump · Shift / F — high jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nDragon fire — roll under high, jump low · jump pits, falling in costs a life\nP / Esc — pause / resume',
       { fontFamily: 'monospace', fontSize: '20px', color: '#ffffff', align: 'center', lineSpacing: 7 }).setOrigin(0.5);
     this.pauseOverlay.add([pauseDim, pauseTitle,
       ...mkMenuBtn(285, 'Resume', () => this.resumeGame()),
@@ -119,7 +120,7 @@ class GameScene extends Phaser.Scene {
     const dim = this.add.rectangle(0, 0, W, H, 0x000000, 0.55).setOrigin(0, 0);
     this.overlayTitle = this.add.text(W / 2, 230, 'GROK WALK', { fontFamily: 'monospace', fontSize: '56px', color: '#ffd7f2' }).setOrigin(0.5);
     this.overlayText = this.add.text(W / 2, 390,
-      'Space / Up / W — jump · Shift / F — high jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nDragon fire — roll under high, jump low · jump spike pits\nP / Esc — pause\n\nPress Space or tap to start',
+      'Space / Up / W — jump · Shift / F — high jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nDragon fire — roll under high, jump low · jump pits, falling in costs a life\nP / Esc — pause\n\nPress Space or tap to start',
       { fontFamily: 'monospace', fontSize: '22px', color: '#ffffff', align: 'center', lineSpacing: 8 }).setOrigin(0.5);
     this.overlay.add([dim, this.overlayTitle, this.overlayText]);
 
@@ -219,11 +220,12 @@ class GameScene extends Phaser.Scene {
   // instead of two stone segments.
   addFloorSegment(x) {
     if (this.pitQueued && x >= W - 160) {
+      const variant = this.pitQueued; // 'spike' | 'endless'
       this.pitQueued = false;
-      const img = this.add.image(x, GROUND_Y, 'spike-pit').setOrigin(0, 0).setDepth(-1);
+      const img = this.add.image(x, GROUND_Y, variant + '-pit').setOrigin(0, 0).setDepth(-1);
       img.setDisplaySize(TRAPS.pit.segW, TRAPS.pit.displayH);
-      img.setTint(0xd6cfe2); // settle the brighter slab into the floor palette
-      this.floorSegs.push({ img, x, w: TRAPS.pit.segW, kind: 'pit' });
+      if (variant === 'spike') img.setTint(0xd6cfe2); // settle the brighter slab into the floor palette
+      this.floorSegs.push({ img, x, w: TRAPS.pit.segW, kind: 'pit', variant });
       return TRAPS.pit.segW;
     }
     const img = this.add.image(x, GROUND_Y, 'floor').setOrigin(0, 0).setDepth(-1);
@@ -239,16 +241,110 @@ class GameScene extends Phaser.Scene {
     }
     let right = this.floorSegs.length ? Math.max(...this.floorSegs.map(s => s.x + s.w)) : -128;
     while (right < W + 140) right += this.addFloorSegment(right);
-    // spike pit: grounded feet inside the spike bed take damage
-    // (hurt() applies invulnerability / smash immunity)
+    // pit opening: grounded feet inside it fall in. Terrain, so
+    // i-frames / smash do not save her — jump it. Enemies and
+    // ground obstacles crossing the opening fall in too.
     for (const s of this.floorSegs) {
       if (s.kind !== 'pit') continue;
       const centre = s.x + s.w / 2;
-      if (Math.abs(this.player.x - centre) < TRAPS.pit.hazardHalfW && this.player.y >= GROUND_Y - 6) this.hurt();
+      if (!this.falling && !this.airborne && this.player.y >= GROUND_Y - 6
+        && Math.abs(this.player.x - centre) < TRAPS.pit.hazardHalfW) this.startFall(s.variant);
+      for (const e of this.enemies.getChildren())
+        if (e.active && !e.getData('pitFall') && e.y >= GROUND_Y - 6
+          && Math.abs(e.x - centre) < TRAPS.pit.hazardHalfW - 8) this.dropInPit(e, s.variant);
+      for (const o of this.obstacles.getChildren()) {
+        const cfg = OBSTACLES[o.getData('type')];
+        if (o.active && cfg.kind === 'ground' && !o.getData('broken') && !o.getData('pitFall')
+          && Math.abs(o.x - cfg.fw * cfg.scale * 0.08 - centre) < TRAPS.pit.hazardHalfW - 8)
+          this.dropInPit(o, s.variant);
+      }
     }
   }
 
-  queuePit() { this.pitQueued = true; }
+  queuePit(variant = 'spike') { this.pitQueued = variant; }
+
+  // grounded over a pit opening: lose 1 life and fall in. She is
+  // carried left with the scrolling pit; endless = shrink/fade
+  // into the abyss, spike = drop onto the spikes, flash, fade.
+  // After ~0.8s respawn at the player's x (180) on the ground
+  // with blinking i-frames, or game over if no lives remain.
+  startFall(variant) {
+    if (this.falling || this.state !== 'play') return;
+    this.falling = { variant, t: 0, vy: 40, landed: false };
+    this.lives--; this.updateHud();
+    this.attacking = this.rolling = this.smashing = false;
+    this.airborne = false;
+    this.player.setVelocityY(0); this.player.clearTint(); this.player.setAlpha(1);
+    this.playAnim('jump');
+    this.player.anims.pause(this.player.anims.currentAnim.frames[11]); // falling pose
+    this.playerShadow.setAlpha(0);
+  }
+
+  updateFall(dt) {
+    const f = this.falling;
+    f.t += dt;
+    this.player.x -= this.speed * dt; // pit scrolls left, she goes with it
+    if (f.variant === 'spike') {
+      const bedY = GROUND_Y + 54; // feet in the spike bed
+      if (!f.landed) {
+        f.vy += GRAVITY * dt;
+        this.player.y += f.vy * dt;
+        if (this.player.y >= bedY) {
+          this.player.y = bedY; f.landed = true;
+          this.cameras.main.shake(180, 0.01);
+          this.player.setTint(0xff6666);
+        }
+      } else if (f.t > 0.55) this.player.setAlpha(Math.max(0, 1 - (f.t - 0.55) / 0.25));
+    } else {
+      // endless: slower drop so the shrink/fade reads inside the
+      // 100px shaft before she passes the screen bottom
+      f.vy += 750 * dt;
+      this.player.y += f.vy * dt;
+      const p = Math.min(1, f.t / 0.8);
+      this.player.setScale(SHEETS.walk.scale * (1 - 0.62 * p));
+      this.player.setAlpha(1 - p * p);
+      this.player.setRotation(0.22 * p);
+    }
+    if (f.t >= 0.8) {
+      this.falling = null;
+      if (this.lives <= 0) this.gameOver(); else this.respawn();
+    }
+  }
+
+  respawn() {
+    this.airborne = this.attacking = this.rolling = this.smashing = false;
+    this.playAnim('walk'); // restore scale before resetting the body
+    // body.reset, not x/y assignment: the physics body is still
+    // down in the pit and would drag the sprite back below floor
+    this.player.body.reset(180, GROUND_Y);
+    this.player.setVelocityY(0); this.player.setRotation(0);
+    this.player.clearTint(); this.player.setAlpha(1);
+    this.invulnUntil = this.time.now + 1500; // blinking i-frames
+  }
+
+  // enemy / ground obstacle over a pit opening: drop in, no score
+  dropInPit(obj, variant) {
+    obj.setData('pitFall', { variant, t: 0, vy: 40, baseScale: obj.scaleX });
+    if (obj.body) obj.body.enable = false;
+    const sh = obj.getData('shadow'); if (sh) sh.setAlpha(0);
+  }
+
+  // advance a pit-falling enemy/obstacle; true when it is gone
+  updatePitFall(o, dt) {
+    const f = o.getData('pitFall');
+    f.t += dt;
+    o.x -= this.speed * dt;
+    if (f.variant === 'spike') {
+      if (o.y < GROUND_Y + 50) { f.vy += GRAVITY * dt; o.y = Math.min(GROUND_Y + 50, o.y + f.vy * dt); }
+      if (f.t > 0.5) o.setAlpha(Math.max(0, 1 - (f.t - 0.5) / 0.3));
+    } else {
+      f.vy += 750 * dt; o.y += f.vy * dt;
+      const p = Math.min(1, f.t / 0.8);
+      o.setScale(f.baseScale * (1 - 0.6 * p));
+      o.setAlpha(1 - p * p);
+    }
+    return f.t >= 0.85;
+  }
 
   makeFireTexture() {
     if (this.textures.exists('fire-dot')) return;
@@ -593,7 +689,7 @@ class GameScene extends Phaser.Scene {
   onGround() { return !this.airborne; }
 
   jump(high = false) {
-    if (this.state !== 'play' || this.smashing || this.rolling) return;
+    if (this.state !== 'play' || this.smashing || this.rolling || this.falling) return;
     if (!this.airborne) {
       this.airborne = true;
       // normal apex ~190px clears ground obstacles/enemies;
@@ -604,24 +700,24 @@ class GameScene extends Phaser.Scene {
   }
 
   roll() {
-    if (this.state !== 'play' || this.rolling || this.attacking || this.smashing || !this.onGround()) return;
+    if (this.state !== 'play' || this.rolling || this.attacking || this.smashing || this.falling || !this.onGround()) return;
     this.rolling = true;
     this.playAnim('roll');
     this.player.once('animationcomplete', () => { this.rolling = false; });
   }
 
   attack() {
-    if (this.state !== 'play' || this.attacking || this.smashing) return;
+    if (this.state !== 'play' || this.attacking || this.smashing || this.falling) return;
     this.attacking = true;
     this.playAnim('swing');
     this.player.once('animationcomplete', () => { this.attacking = false; });
     // hit window in front of her
     this.time.delayedCall(150, () => {
       for (const e of [...this.enemies.getChildren()]) {
-        if (e.active && Math.abs(e.x - this.player.x) < 190 && Math.abs(e.y - this.player.y) < 200) this.damageEnemy(e);
+        if (e.active && !e.getData('pitFall') && Math.abs(e.x - this.player.x) < 190 && Math.abs(e.y - this.player.y) < 200) this.damageEnemy(e);
       }
       for (const o of [...this.obstacles.getChildren()]) {
-        if (o.active && !o.getData('broken') && Math.abs(o.x - this.player.x) < 200 && Math.abs(o.y - this.player.y) < 230) this.breakObstacle(o);
+        if (o.active && !o.getData('broken') && !o.getData('pitFall') && Math.abs(o.x - this.player.x) < 200 && Math.abs(o.y - this.player.y) < 230) this.breakObstacle(o);
       }
       // dragon ornament is unbreakable: swing clangs off with sparks
       for (const d of this.dragons) {
@@ -631,14 +727,14 @@ class GameScene extends Phaser.Scene {
   }
 
   smash() {
-    if (this.state !== 'play' || this.smashing || this.meter < 100) return;
+    if (this.state !== 'play' || this.smashing || this.falling || this.meter < 100) return;
     this.meter = 0; this.smashing = true; this.attacking = false; this.airborne = false;
-    this.player.setVelocityY(0); this.player.y = GROUND_Y;
+    this.player.body.reset(180, GROUND_Y); this.player.setVelocityY(0);
     this.playAnim('smash');
     this.cameras.main.shake(350, 0.012);
     this.time.delayedCall(550, () => {
-      for (const e of [...this.enemies.getChildren()]) if (e.active) this.killEnemy(e);
-      for (const o of [...this.obstacles.getChildren()]) if (o.active && !o.getData('broken')) this.breakObstacle(o);
+      for (const e of [...this.enemies.getChildren()]) if (e.active && !e.getData('pitFall')) this.killEnemy(e);
+      for (const o of [...this.obstacles.getChildren()]) if (o.active && !o.getData('broken') && !o.getData('pitFall')) this.breakObstacle(o);
       this.cameras.main.flash(180, 255, 220, 150);
     });
     this.player.once('animationcomplete', () => { this.smashing = false; });
@@ -701,7 +797,7 @@ class GameScene extends Phaser.Scene {
 
   hurt() {
     const now = this.time.now;
-    if (now < this.invulnUntil || this.smashing) return;
+    if (now < this.invulnUntil || this.smashing || this.falling) return;
     this.invulnUntil = now + 1200;
     this.lives--;
     this.cameras.main.shake(200, 0.01);
@@ -712,6 +808,7 @@ class GameScene extends Phaser.Scene {
   }
 
   hitEnemy(e) {
+    if (this.falling || e.getData('pitFall')) return;
     if (this.smashing) { this.killEnemy(e); return; }
     if (this.attacking) { this.damageEnemy(e); return; }
     if (this.time.now < this.invulnUntil) return;
@@ -720,7 +817,7 @@ class GameScene extends Phaser.Scene {
   }
 
   hitObstacle(o) {
-    if (o.getData('broken')) return;
+    if (this.falling || o.getData('pitFall') || o.getData('broken')) return;
     if (this.attacking) { this.breakObstacle(o); return; }
     if (this.time.now < this.invulnUntil) return;
     o.destroy();
@@ -744,7 +841,7 @@ class GameScene extends Phaser.Scene {
   }
 
   // spawn director: returns seconds until the next spawn. Traps
-  // (dragon 10%, pit 10%) get a longer fairness gap after them and
+  // (dragon 10%, pit 10% split spike/endless) get a longer fairness gap after them and
   // never spawn back-to-back.
   spawn() {
     const roll = Math.random();
@@ -756,7 +853,7 @@ class GameScene extends Phaser.Scene {
     if (isTrap && (this.lastSpawnKind === 'dragon' || this.lastSpawnKind === 'pit')) kind = 'enemy';
     this.lastSpawnKind = kind;
     if (kind === 'dragon') this.spawnDragon();
-    else if (kind === 'pit') this.queuePit();
+    else if (kind === 'pit') this.queuePit(Math.random() < 0.5 ? 'spike' : 'endless');
     else if (kind === 'enemy') {
       const type = this.pickWeighted(ENEMIES);
       const cfg = ENEMIES[type];
@@ -835,7 +932,7 @@ class GameScene extends Phaser.Scene {
   }
 
   collectPickup(pk) {
-    if (!pk.active) return;
+    if (!pk.active || this.falling) return;
     const type = pk.getData('type');
     let label;
     if (type === 'heart') { this.lives = Math.min(5, this.lives + 1); label = '+1 HP'; }
@@ -899,21 +996,33 @@ class GameScene extends Phaser.Scene {
     if (this.airborne) {
       this.player.setVelocityY(this.player.body.velocity.y + GRAVITY * dt);
       if (this.player.body.velocity.y > 0 && this.player.y >= GROUND_Y) {
-        this.player.y = GROUND_Y; this.player.setVelocityY(0); this.airborne = false;
+        this.player.body.reset(180, GROUND_Y); this.player.setVelocityY(0); this.airborne = false;
       }
     }
+    // grounded invariant: she runs in place at x=180 on the ground
+    // line. If the physics body snaps the sprite off it (large
+    // frame step on landing / respawn), reset the body — otherwise
+    // she can end up walking below the floor.
+    if (!this.airborne && !this.falling && (this.player.x !== 180 || this.player.y !== GROUND_Y))
+      this.player.body.reset(180, GROUND_Y);
 
     const bw = 48 / this.player.scaleX, bh = (this.rolling ? 55 : 135) / this.player.scaleY;
     this.player.body.setSize(bw, bh);
     this.player.body.setOffset((this.player.frame.width - bw) / 2, this.player.frame.height - bh);
 
-    if (!this.attacking && !this.smashing && !this.rolling) {
+    if (this.falling) this.updateFall(dt);
+    if (!this.attacking && !this.smashing && !this.rolling && !this.falling) {
       const want = this.airborne ? 'jump' : 'walk';
       if (this.player.anims.currentAnim?.key !== want) this.playAnim(want);
       if (want === 'jump') this.player.anims.pause(this.player.body.velocity.y < 0 ? this.player.anims.currentAnim.frames[6] : this.player.anims.currentAnim.frames[11]);
     }
-    this.playerShadow.x = this.player.x; this.playerShadow.setAlpha(this.airborne ? 0.16 : 0.32);
-    this.player.setAlpha(time < this.invulnUntil && Math.floor(time / 100) % 2 ? 0.45 : 1);
+    this.playerShadow.x = this.player.x;
+    this.playerShadow.setAlpha(this.falling ? 0 : this.airborne ? 0.16 : 0.32);
+    // i-frames blink her in/out at ~8Hz (62.5ms on / 62.5ms off,
+    // alpha 1 <-> 0.1) for the whole invulnerability window —
+    // respawn and hurt() alike. Falling sets its own alpha.
+    if (!this.falling)
+      this.player.setAlpha(time < this.invulnUntil ? (Math.floor(time / 62.5) % 2 ? 0.1 : 1) : 1);
 
     this.spawnIn -= this.speed * dt;
     if (this.spawnIn <= 0) {
@@ -927,6 +1036,7 @@ class GameScene extends Phaser.Scene {
     this.updateDragons(dt, time);
 
     for (const e of [...this.enemies.getChildren()]) {
+      if (e.getData('pitFall')) { if (this.updatePitFall(e, dt)) e.destroy(); continue; }
       const cfg = ENEMIES[e.getData('type')];
       if (time < e.getData('knockUntil')) e.setVelocityX(300); // knocked right
       else {
@@ -938,6 +1048,7 @@ class GameScene extends Phaser.Scene {
       if (e.x < -160) e.destroy();
     }
     for (const o of [...this.obstacles.getChildren()]) {
+      if (o.getData('pitFall')) { if (this.updatePitFall(o, dt)) o.destroy(); continue; }
       // broken obstacles have their body disabled, so scroll the
       // debris manually with the world until the fade destroys it
       if (o.getData('broken')) o.x -= this.speed * dt;

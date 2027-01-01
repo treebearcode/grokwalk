@@ -18,11 +18,14 @@ barricade, grain sacks, tavern sign, chandelier) break when swung.
 Score from distance + kills; speed ramps up.
 
 ## Traps (unbreakable)
-Dragon-head wall ornament: idle, glow charge telegraph (0.8s), then a
-particle flame jet (1.2s, ~260px). High mount = roll under the flame,
-low mount = jump over it; swings clang off with sparks. Spike pits
-occasionally replace a stretch of the segmented stone floor — jump
-them, grounded feet in the spikes take damage. Traps never spawn
+Dragon-head wall ornament: idle, glow charge telegraph (0.8s), then it
+spits a fireball toward the screen. High mount = roll under it, low
+mount = jump over it; swings clang off with sparks. Pits occasionally
+replace a stretch of the segmented stone floor, split 50/50 between
+spike pits and endless pits (mist shaft over a black abyss) — jump
+them: grounded feet over the opening fall in, costing 1 life, then
+respawn after ~0.8s with blinking i-frames (game over if none left).
+Enemies and ground obstacles fall in too. Traps never spawn
 back-to-back and get a longer fairness gap after them.
 
 ## Animations

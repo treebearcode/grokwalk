@@ -75,13 +75,17 @@ export const ENEMIES = {
 // crosses the player (x=180) 0.38s after ignition, mid-peak-frame,
 // at any speed. Scrolls at world speed on the wall layer (depth
 // behind gameplay); the fireball layers sit in front of the player.
-// Pit: floor is scrolling 128px stone segments; a pit segment (256px
-// cross-section asset, slab top flush with the ground line, spikes
-// below floor level, underside cropped by the screen bottom)
-// occasionally replaces two segments. Hazard is the pit opening,
-// +-46px from segment centre (opening ~+-36px + margin); grounded
-// feet inside it take damage. Normal jump carries ~260px at base
-// speed, so the 92px hazard clears easily.
+// Pits: floor is scrolling 128px stone segments; a pit segment
+// (256px cross-section asset, slab top flush with the ground line,
+// underside cropped by the screen bottom) occasionally replaces two
+// segments. Two variants split pit spawns 50/50: spike pit (spikes
+// below floor level) and endless pit (mist shaft fading to a black
+// abyss). Hazard is the pit opening, +-46px from segment centre;
+// grounded feet inside it fall in (see startFall in main.js): lose
+// 1 life, respawn at the player's x after ~0.8s with blinking
+// i-frames, game over if no lives remain. Normal jump carries
+// ~260px at base speed, so the 92px opening clears easily.
+// Enemies and ground obstacles fall in too (no score).
 export const TRAPS = {
   dragon: {
     file: 'assets/dragon.png', fw: 205, fh: 256, displayH: 150, mouthDy: 23,
@@ -89,7 +93,11 @@ export const TRAPS = {
     chargeTime: 0.8, spitTime: 0.85, hazardR: 44,
     flame: { file: 'assets/flame.png', fw: 160, fh: 220, frames: 16, rate: 20, peak: [4, 8] },
   },
-  pit: { file: 'assets/spike-pit.png', segW: 256, displayH: 112, hazardHalfW: 46 },
+  pit: {
+    segW: 256, displayH: 112, hazardHalfW: 46,
+    spike: { file: 'assets/spike-pit.png' },
+    endless: { file: 'assets/endless-pit.png' },
+  },
 };
 
 export const OBSTACLES = {
