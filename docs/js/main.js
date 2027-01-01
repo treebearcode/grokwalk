@@ -22,11 +22,12 @@ class GameScene extends Phaser.Scene {
     this.invulnUntil = 0; this.spawnIn = 600; // px until next spawn
     this.pickupIn = 8; // seconds to first coin (then 12-20s, 10% heart)
 
-    // background: painted medieval street (1830x870, pre-darkened),
-    // tilePositionY aligns its cobble surface with GROUND_Y=620;
+    // background: plain castle interior wall (1440x900, muted),
+    // ceiling beam at top for hanging obstacles to mount from,
+    // tilePositionY aligns its stone floor with GROUND_Y=620;
     // slow parallax scroll. Dark strip fills below the street.
     this.bg = this.add.tileSprite(0, 0, W, H, 'background').setOrigin(0, 0).setDepth(-2);
-    this.bg.tilePositionY = 160;
+    this.bg.tilePositionY = 123;
     this.add.rectangle(0, H - 14, W, 14, 0x241a33).setOrigin(0, 0).setDepth(-1);
     // soft shadow lane at feet level for character readability
     this.add.rectangle(0, GROUND_Y - 2, W, 10, 0x000000, 0.22).setOrigin(0, 0).setDepth(0);
@@ -62,7 +63,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-polish1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-polish2', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -333,6 +334,7 @@ class GameScene extends Phaser.Scene {
     if (o.getData('broken')) return;
     if (this.attacking) { this.breakObstacle(o); return; }
     if (this.time.now < this.invulnUntil) return;
+    if (o.getData('chain')) o.getData('chain').destroy();
     o.destroy();
     this.hurt();
   }
@@ -389,6 +391,13 @@ class GameScene extends Phaser.Scene {
       // you see is what collides
       o.body.setOffset(cfg.fw * 0.42 - bw / 2, cfg.fh - (cfg.padB || 0) - bh);
       o.setData({ type, broken: false });
+      if (kind === 'hanging') {
+        // chain from ceiling beam (~y150) down to the obstacle top,
+        // so sign/chandelier visibly mount from the beam
+        const topY = y - cfg.fh * cfg.scale;
+        const chain = this.add.rectangle(o.x - cfg.fw * cfg.scale * 0.08, 150, 5, Math.max(10, topY - 150), 0x2b2b33).setOrigin(0.5, 0).setDepth(0);
+        o.setData('chain', chain);
+      }
       o.body.setVelocityX(-this.speed);
     }
   }
@@ -500,7 +509,9 @@ class GameScene extends Phaser.Scene {
       // debris manually with the world until the fade destroys it
       if (o.getData('broken')) o.x -= this.speed * dt;
       else o.body.setVelocityX(-this.speed);
-      if (o.x < -260) o.destroy();
+      const chain = o.getData('chain');
+      if (chain) { chain.x = o.x - OBSTACLES[o.getData('type')].fw * OBSTACLES[o.getData('type')].scale * 0.08; if (o.getData('broken')) chain.setVisible(false); }
+      if (o.x < -260) { if (chain) chain.destroy(); o.destroy(); }
     }
     this.updateHud();
   }
