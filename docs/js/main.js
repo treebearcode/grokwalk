@@ -1,4 +1,4 @@
-import { W, H, GROUND_Y, GRAVITY, JUMP_VEL, HIGH_JUMP_VEL, BG, FLAIR, SHEETS, ENEMIES, OBSTACLES, TRAPS } from './config.js';
+import { W, H, GROUND_Y, GRAVITY, JUMP_VEL, HIGH_JUMP_VEL, BG, FLAIR, FLOOR, SHEETS, ENEMIES, OBSTACLES, TRAPS, PICKUPS } from './config.js';
 
 class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
@@ -14,6 +14,9 @@ class GameScene extends Phaser.Scene {
     this.load.spritesheet('flame', TRAPS.dragon.flame.file, { frameWidth: TRAPS.dragon.flame.fw, frameHeight: TRAPS.dragon.flame.fh });
     this.load.image('spike-pit', TRAPS.pit.spike.file);
     this.load.image('endless-pit', TRAPS.pit.endless.file);
+    this.load.image('floor', FLOOR.file);
+    for (const [key, s] of Object.entries(PICKUPS).filter(([, v]) => v.file))
+      this.load.spritesheet(key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
     this.load.image('wall-tile', 'assets/wall-tile.jpg');
     for (const [key, s] of Object.entries(FLAIR))
       this.load.image('flair-' + key, s.file);
@@ -26,11 +29,11 @@ class GameScene extends Phaser.Scene {
     this.attacking = false; this.smashing = false; this.rolling = false;
     this.airborne = false; this.falling = null; // pit fall state
     this.invulnUntil = 0; this.spawnIn = 600; // px until next spawn
-    this.pickupIn = 8; // seconds to first coin (then 12-20s, 10% heart)
+    this.pickupIn = 8; // seconds to first pickup (then 12-20s, 10% heart crystal)
 
     // background: procedural castle wall. Seamless brick tileSprite
-    // scrolling at BG.parallax (0.25x) world speed above a flat
-    // code-drawn stone floor so ground obstacles sit on a clean line.
+    // scrolling at BG.parallax (0.25x) world speed above the
+    // textured stone floor so ground obstacles sit on a clean line.
     // Occasional flair (window high, torch mid with flickering glow,
     // banner hanging from the top) spawns pseudo-procedurally on the
     // wall and scrolls with it, behind all gameplay.
@@ -42,10 +45,10 @@ class GameScene extends Phaser.Scene {
     // measured from the last pre-placed piece (spawn point W+140)
     this.spawnFlair(260); this.spawnFlair(820);
     this.nextFlairIn = Phaser.Math.Between(220, 820);
-    // floor: scrolling stone segments (128px code-drawn seamless tile)
-    // so a spike-pit segment can occasionally replace two of them.
-    // Segments scroll at world speed in updateFloor().
-    this.makeFloorTexture();
+    // floor: scrolling stone segments (128px seamless tile extracted
+    // from the polished mockup, FLOOR in config.js) so a pit segment
+    // can occasionally replace two of them. Segments scroll at world
+    // speed in updateFloor().
     this.makeFireTexture();
     this.floorSegs = [];
     this.pitQueued = false;
@@ -55,7 +58,6 @@ class GameScene extends Phaser.Scene {
     let fx = -128;
     while (fx < W + 140) fx += this.addFloorSegment(fx);
     this.add.rectangle(0, GROUND_Y - 3, W, 6, 0x000000, 0.28).setOrigin(0, 0).setDepth(0);
-    this.makePickupTextures();
 
     for (const [key, s] of Object.entries(SHEETS)) {
       const rate = key === 'walk' ? 12 : key === 'roll' ? 23 : key === 'smash' ? 14 : 16;
@@ -65,6 +67,8 @@ class GameScene extends Phaser.Scene {
       this.anims.create({ key: 'enemy-' + key, frames: this.anims.generateFrameNumbers('enemy-' + key, { start: 0, end: s.frames - 1 }), frameRate: s.rate, repeat: -1 });
     for (const [key, s] of Object.entries(OBSTACLES))
       this.anims.create({ key: 'break-' + key, frames: this.anims.generateFrameNumbers('obstacle-' + key, { start: 0, end: s.frames - 1 }), frameRate: 18, repeat: 0 });
+    for (const [key, s] of Object.entries(PICKUPS).filter(([, v]) => v.file))
+      this.anims.create({ key: key + '-spin', frames: this.anims.generateFrameNumbers(key, { start: 0, end: s.frames - 1 }), frameRate: s.rate, repeat: -1 });
 
     this.player = this.physics.add.sprite(180, GROUND_Y, 'walk').setOrigin(0.5, 1).setDepth(3);
     this.player.setScale(SHEETS.walk.scale);
@@ -88,7 +92,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-pit1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-pickups1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -185,52 +189,24 @@ class GameScene extends Phaser.Scene {
     this.flair.push(piece);
   }
 
-  // seamless 128px stone floor tile: slab rows with offset joints
-  // (period 128, joints on the tile edge wrap), seeded speckles kept
-  // off the edges so segments butt without a visible seam.
-  makeFloorTexture() {
-    if (this.textures.exists('floor')) return;
-    const g = this.make.graphics({ x: 0, y: 0 }, false);
-    const fh = H - GROUND_Y;
-    g.fillStyle(0x453f52, 1); g.fillRect(0, 0, 128, fh);
-    g.fillStyle(0x5d5570, 1); g.fillRect(0, 0, 128, 14);          // top slab face
-    g.fillStyle(0x7d7394, 1); g.fillRect(0, 0, 128, 3);           // worn top edge
-    g.fillStyle(0x332e40, 1); g.fillRect(0, 14, 128, 3);          // under-lip shadow
-    g.fillStyle(0x3b3548, 1); g.fillRect(0, 48, 128, 3); g.fillRect(0, 78, 128, 3);
-    g.fillStyle(0x373145, 1);
-    for (const x of [0, 64]) g.fillRect(x, 0, 3, 48);
-    for (const x of [32, 96]) g.fillRect(x, 48, 3, 30);
-    for (const x of [0, 64]) g.fillRect(x, 78, 3, fh - 78);
-    let seed = 1234567;
-    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-    for (let i = 0; i < 110; i++) {
-      g.fillStyle(rnd() < 0.5 ? 0x554d68 : 0x393344, 0.55);
-      g.fillRect(4 + rnd() * 118, 4 + rnd() * (fh - 8), 2 + rnd() * 3, 2);
-    }
-    g.lineStyle(1, 0x2e2938, 0.8);
-    g.lineBetween(18, 58, 30, 66); g.lineBetween(30, 66, 27, 74);
-    g.lineBetween(88, 24, 98, 31); g.lineBetween(98, 31, 95, 39);
-    g.generateTexture('floor', 128, fh); g.destroy();
-  }
-
   // append one floor segment at x; returns its width. A queued pit
-  // takes the next offscreen slot (256px cross-section inset into
-  // the floor: slab top flush with the ground line, spikes below
-  // floor level, rocky underside cropped by the screen bottom)
-  // instead of two stone segments.
+  // takes the next offscreen slot (256x100 cross-section composited
+  // over two floor tiles: slab top flush with the ground line,
+  // edges feathered into the backing so it butts into the stone
+  // segments without a cut-paste line) instead of two segments.
   addFloorSegment(x) {
     if (this.pitQueued && x >= W - 160) {
       const variant = this.pitQueued; // 'spike' | 'endless'
       this.pitQueued = false;
       const img = this.add.image(x, GROUND_Y, variant + '-pit').setOrigin(0, 0).setDepth(-1);
       img.setDisplaySize(TRAPS.pit.segW, TRAPS.pit.displayH);
-      if (variant === 'spike') img.setTint(0xd6cfe2); // settle the brighter slab into the floor palette
       this.floorSegs.push({ img, x, w: TRAPS.pit.segW, kind: 'pit', variant });
       return TRAPS.pit.segW;
     }
     const img = this.add.image(x, GROUND_Y, 'floor').setOrigin(0, 0).setDepth(-1);
-    this.floorSegs.push({ img, x, w: 128, kind: 'stone' });
-    return 128;
+    img.setDisplaySize(FLOOR.segW, FLOOR.h);
+    this.floorSegs.push({ img, x, w: FLOOR.segW, kind: 'stone' });
+    return FLOOR.segW;
   }
 
   updateFloor(dt) {
@@ -902,33 +878,28 @@ class GameScene extends Phaser.Scene {
     return sh;
   }
 
-  makePickupTextures() {
-    if (!this.textures.exists('coin')) {
-      const g = this.make.graphics({ x: 0, y: 0 }, false);
-      g.fillStyle(0xffc933, 1); g.fillCircle(22, 22, 20);
-      g.lineStyle(4, 0xb97e10, 1); g.strokeCircle(22, 22, 18);
-      g.fillStyle(0xffe27a, 1); g.fillCircle(22, 22, 12);
-      g.fillStyle(0xfff6c9, 1); g.fillCircle(16, 15, 5);
-      g.generateTexture('coin', 44, 44); g.clear();
-      g.fillStyle(0xff4d6d, 1);
-      g.fillCircle(15, 16, 11); g.fillCircle(33, 16, 11);
-      g.fillTriangle(5, 20, 43, 20, 24, 44);
-      g.fillStyle(0xff8fa8, 1); g.fillCircle(14, 13, 5);
-      g.generateTexture('heart', 48, 46); g.destroy();
-    }
-  }
-
-  spawnPickup() {
-    const heart = Math.random() < 0.1 && this.lives < 5;
+  // spinning sprite pickup (W coin, or the rare heart crystal),
+  // always at high-jump height: a normal jump cannot reach it, a
+  // high jump can (math in PICKUPS, config.js). force is a
+  // headless-verification hook.
+  spawnPickup(force) {
+    const heart = force ? force === 'heart'
+      : Math.random() < PICKUPS.heartChance && this.lives < 5;
     const type = heart ? 'heart' : 'coin';
-    // coins at high-jump height (~300px up: high apex 324, normal 190
-    // cannot reach); hearts reachable by normal or high jump
-    const h = heart ? Phaser.Math.Between(170, 300) : Phaser.Math.Between(285, 315);
+    const cfg = PICKUPS[type];
+    const h = Phaser.Math.Between(PICKUPS.height[0], PICKUPS.height[1]);
     const pk = this.pickups.create(W + 80, GROUND_Y - h, type).setDepth(5);
+    const scale = cfg.displayH / cfg.fh;
+    pk.setScale(scale);
+    pk.play(type + '-spin');
+    pk.anims.setProgress(Math.random()); // desync the spin phase
     pk.body.setAllowGravity(false);
-    pk.body.setSize(52, 52);
+    const bw = PICKUPS.body / scale;
+    pk.body.setSize(bw, bw);
+    pk.body.setOffset((cfg.fw - bw) / 2, (cfg.fh - bw) / 2);
     pk.setData({ type, baseY: GROUND_Y - h, phase: Math.random() * Math.PI * 2 });
     pk.body.setVelocityX(-this.speed);
+    return pk;
   }
 
   collectPickup(pk) {
@@ -1061,7 +1032,6 @@ class GameScene extends Phaser.Scene {
     for (const pk of [...this.pickups.getChildren()]) {
       pk.body.setVelocityX(-this.speed);
       pk.y = pk.getData('baseY') + Math.sin(time / 260 + pk.getData('phase')) * 8;
-      if (pk.getData('type') === 'coin') pk.scaleX = Math.abs(Math.sin(time / 220 + pk.getData('phase'))) * 0.85 + 0.15;
       if (pk.x < -80) pk.destroy();
     }
     this.updateHud();

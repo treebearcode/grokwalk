@@ -6,6 +6,14 @@ export const W = 960, H = 720, GROUND_Y = 620;
 // tile 858x632 on screen: bricks ~107px wide, and tile height 632 >
 // GROUND_Y 620 so the wall is a single tile row (no vertical repeat).
 export const BG = { wallTileScale: 0.7, parallax: 0.25, flairSpacing: [500, 1100] };
+// Floor: one exact pattern period extracted from the polished
+// mockup's floor strip (slab / brick / rocky underside in the spike
+// pit's stone palette), 256x200 asset shown as a 128x100 segment.
+// Seam column diff is below the strip's natural adjacent-column
+// diff, so segments tile without a visible joint. A pit segment
+// (256 wide) is composited over two of these tiles, phase-matched
+// to the neighbouring segments, so it butts in flush.
+export const FLOOR = { file: 'assets/floor.png', segW: 128, h: H - GROUND_Y };
 // h = display height px; y = centre y (banner: top y, hangs from the
 // top edge); yVar = random +- placement; weight = share of spawns.
 export const FLAIR = {
@@ -75,12 +83,12 @@ export const ENEMIES = {
 // crosses the player (x=180) 0.38s after ignition, mid-peak-frame,
 // at any speed. Scrolls at world speed on the wall layer (depth
 // behind gameplay); the fireball layers sit in front of the player.
-// Pits: floor is scrolling 128px stone segments; a pit segment
-// (256px cross-section asset, slab top flush with the ground line,
-// underside cropped by the screen bottom) occasionally replaces two
-// segments. Two variants split pit spawns 50/50: spike pit (spikes
-// below floor level) and endless pit (mist shaft fading to a black
-// abyss). Hazard is the pit opening, +-46px from segment centre;
+// Pits: floor is scrolling 128px textured stone segments (FLOOR
+// above); a pit segment (256x100 cross-section composited over two
+// floor tiles, slab top flush with the ground line) occasionally
+// replaces two segments. Two variants split pit spawns 50/50: spike
+// pit (spikes below floor level) and endless pit (mist shaft fading
+// to a black abyss). Hazard is the pit opening, +-46px from centre;
 // grounded feet inside it fall in (see startFall in main.js): lose
 // 1 life, respawn at the player's x after ~0.8s with blinking
 // i-frames, game over if no lives remain. Normal jump carries
@@ -94,7 +102,7 @@ export const TRAPS = {
     flame: { file: 'assets/flame.png', fw: 160, fh: 220, frames: 16, rate: 20, peak: [4, 8] },
   },
   pit: {
-    segW: 256, displayH: 112, hazardHalfW: 46,
+    segW: 256, displayH: 100, hazardHalfW: 46,
     spike: { file: 'assets/spike-pit.png' },
     endless: { file: 'assets/endless-pit.png' },
   },
@@ -107,4 +115,23 @@ export const OBSTACLES = {
   sacks:      { file: 'assets/obstacle-sacks.png',      fw: 320, fh: 160, frames: 14, scale: 0.74,  kind: 'ground',  padB: 0,  hitW: 90, hitH: 84 },
   sign:       { file: 'assets/obstacle-sign.png',       fw: 282, fh: 140, frames: 14, scale: 1.25,  kind: 'hanging', bottom: 85, padB: 0,  hitW: 75,  hitH: 95 },
   chandelier: { file: 'assets/obstacle-chandelier.png', fw: 263, fh: 180, frames: 14, scale: 1.161, kind: 'hanging', bottom: 85, padB: 44, hitW: 100, hitH: 95 },
+};
+
+// Pickups: 6-frame spinning sprite sheets (coin: W front -> angled
+// -> edge -> smug Grok back -> angled -> W; heart crystal: front ->
+// angled -> edge -> back -> angled -> front), magenta-keyed, shown
+// 66px tall. Both spawn ONLY at high-jump height, centre 415-435px
+// above the ground (+-8px bob). Reachability, with the 135px-tall
+// player body and a 56px pickup body: normal jump apex ~182px
+// (60fps) puts the body top at y=303, while the pickup's lowest
+// bob puts its bottom at y=656-415=241 -- clear by 62px, and still
+// clear in headless low-fps trials where the jump overshoots
+// (measured body top y~250). High jump apex ~324px; overlap needs
+// a feet rise of h-163 (<=280px even at the highest spawn + bob),
+// a ~0.45s window around the apex. Coin = +100 / +12 meter; the
+// rare roll (10%, only below max lives) = +1 life.
+export const PICKUPS = {
+  height: [415, 435], heartChance: 0.1, body: 56,
+  coin:  { file: 'assets/coin.png',  fw: 132, fh: 132, frames: 6, rate: 10, displayH: 66 },
+  heart: { file: 'assets/heart.png', fw: 176, fh: 176, frames: 6, rate: 9,  displayH: 66 },
 };

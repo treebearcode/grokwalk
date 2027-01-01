@@ -15,7 +15,10 @@ Enemies: fedora spear (common), secret service (2 HP, briefcase block),
 disheveled (erratic speed), fent-fold (slow, low), neckbeard brute
 (3 HP, slow), boar rider (fast). Obstacles (crates, hay cart, spike
 barricade, grain sacks, tavern sign, chandelier) break when swung.
-Score from distance + kills; speed ramps up.
+Score from distance + kills; speed ramps up. Spinning W coins
+(W front, smug Grok on the back) and rare heart crystals (+1 life)
+drift by at high-jump height only — a normal jump cannot reach
+them, a high jump can.
 
 ## Traps (unbreakable)
 Dragon-head wall ornament: idle, glow charge telegraph (0.8s), then it
@@ -35,4 +38,8 @@ magenta chroma-keyed into sprite sheets in `docs/assets/`.
 ## Background
 Procedural castle wall: seamless brick tile (period crop + offset-blend,
 `wall-tile.jpg`) scrolling at 0.25x parallax, with window / torch / banner
-flair spawning pseudo-procedurally on the wall every 500-1100px.
+flair spawning pseudo-procedurally on the wall every 500-1100px. The floor
+is a seamless stone tile (one exact pattern period extracted from the
+polished mockup, in the spike pit's stone palette) scrolling as 128px
+segments; pit segments are composited over two phase-matched floor tiles
+so they sit flush with no cut-paste edges.
