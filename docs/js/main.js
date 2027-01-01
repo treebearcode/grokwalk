@@ -56,7 +56,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-obstacles1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-obstacles2', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -239,7 +239,7 @@ class GameScene extends Phaser.Scene {
     const pts = ENEMIES[e.getData('type')]?.score ?? 100;
     this.kills++; this.score += pts;
     this.meter = Math.min(100, this.meter + 18);
-    const t = this.add.text(e.x, e.y - 160, '+' + pts, { fontFamily: 'monospace', fontSize: '20px', color: '#ffe27a' }).setOrigin(0.5);
+    const t = this.add.text(e.x, e.y - 195, '+' + pts, { fontFamily: 'monospace', fontSize: '20px', color: '#ffe27a' }).setOrigin(0.5);
     this.tweens.add({ targets: t, y: t.y - 50, alpha: 0, duration: 600, onComplete: () => t.destroy() });
     e.destroy();
     this.updateHud();
@@ -261,7 +261,7 @@ class GameScene extends Phaser.Scene {
     this.time.delayedCall(140, () => { if (e.active) e.clearTint(); });
     e.setData('knockUntil', now + 200);
     if (blocked) {
-      const t = this.add.text(e.x, e.y - 130, 'BLOCK', { fontFamily: 'monospace', fontSize: '18px', color: '#99eeff' }).setOrigin(0.5);
+      const t = this.add.text(e.x, e.y - 165, 'BLOCK', { fontFamily: 'monospace', fontSize: '18px', color: '#99eeff' }).setOrigin(0.5);
       this.tweens.add({ targets: t, y: t.y - 40, alpha: 0, duration: 500, onComplete: () => t.destroy() });
     }
     this.updateHud();
@@ -270,8 +270,18 @@ class GameScene extends Phaser.Scene {
   breakObstacle(o) {
     if (!o.active || o.getData('broken')) return;
     o.setData('broken', true);
-    o.body.enable = false; // debris is harmless
+    o.body.enable = false; // debris is harmless; update() scrolls it manually
     o.play('break-' + o.getData('type'));
+    // debris must not linger: fade out and destroy once the break
+    // animation finishes (14 frames @18fps ~0.78s, +0.35s fade).
+    // Safety delayed call covers a missed animationcomplete.
+    const fadeOut = () => {
+      if (!o.active || o.getData('fading')) return;
+      o.setData('fading', true);
+      this.tweens.add({ targets: o, alpha: 0, duration: 350, onComplete: () => o.destroy() });
+    };
+    o.once('animationcomplete', fadeOut);
+    this.time.delayedCall(1300, fadeOut);
     this.score += 50;
     this.meter = Math.min(100, this.meter + 10);
     const t = this.add.text(o.x, o.y - 150, '+50', { fontFamily: 'monospace', fontSize: '18px', color: '#ffe27a' }).setOrigin(0.5);
@@ -424,7 +434,10 @@ class GameScene extends Phaser.Scene {
       if (e.x < -160) e.destroy();
     }
     for (const o of [...this.obstacles.getChildren()]) {
-      o.body.setVelocityX(-this.speed);
+      // broken obstacles have their body disabled, so scroll the
+      // debris manually with the world until the fade destroys it
+      if (o.getData('broken')) o.x -= this.speed * dt;
+      else o.body.setVelocityX(-this.speed);
       if (o.x < -260) o.destroy();
     }
     this.updateHud();

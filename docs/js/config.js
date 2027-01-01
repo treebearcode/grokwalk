@@ -13,18 +13,19 @@ export const SHEETS = {
 };
 
 // Enemy variants: 12-frame walk loops extracted from video clips,
-// downscaled 0.30x. scale normalises display content height
-// (secret/disheveled ~95px, fentfold ~80 low, brute ~115; fedora
-// scaled up extra since his spear inflates content height,
-// boar ~100). weight = share of enemy spawns; speedMul multiplies
-// the base enemy approach speed (world speed + 90).
+// downscaled 0.30x. scale normalises display content height vs the
+// ~178px player (secret/disheveled ~140px, fentfold ~115 low,
+// brute ~165, boar ~145; fedora scaled up extra since his spear
+// inflates content height, body ~140). weight = share of enemy
+// spawns; speedMul multiplies base approach speed (world + 90).
+// hitW/hitH scaled with the sprites but kept forgiving.
 export const ENEMIES = {
-  fedora:     { file: 'assets/enemy-fedora.png',     fw: 124, fh: 198, frames: 12, scale: 0.62,  weight: 40, hp: 1, speedMul: 1.0,  rate: 10, score: 100, hitW: 50, hitH: 100 },
-  secret:     { file: 'assets/enemy-secret.png',     fw: 157, fh: 184, frames: 12, scale: 0.528, weight: 15, hp: 2, speedMul: 1.05, rate: 12, score: 200, hitW: 48, hitH: 88 },
-  disheveled: { file: 'assets/enemy-disheveled.png', fw: 145, fh: 164, frames: 12, scale: 0.593, weight: 15, hp: 1, speedMul: 0.95, rate: 9,  score: 100, hitW: 46, hitH: 88, wobble: true },
-  fentfold:   { file: 'assets/enemy-fentfold.png',   fw: 176, fh: 155, frames: 12, scale: 0.533, weight: 12, hp: 1, speedMul: 0.7,  rate: 6,  score: 100, hitW: 56, hitH: 72 },
-  brute:      { file: 'assets/enemy-brute.png',      fw: 120, fh: 165, frames: 12, scale: 0.71,  weight: 8,  hp: 3, speedMul: 0.6,  rate: 7,  score: 300, hitW: 62, hitH: 105 },
-  boar:       { file: 'assets/enemy-boar.png',       fw: 176, fh: 172, frames: 12, scale: 0.606, weight: 10, hp: 1, speedMul: 1.6,  rate: 14, score: 200, hitW: 78, hitH: 88 },
+  fedora:     { file: 'assets/enemy-fedora.png',     fw: 124, fh: 198, frames: 12, scale: 1.05,  weight: 40, hp: 1, speedMul: 1.0,  rate: 10, score: 100, hitW: 74, hitH: 135 },
+  secret:     { file: 'assets/enemy-secret.png',     fw: 157, fh: 184, frames: 12, scale: 0.78,  weight: 15, hp: 2, speedMul: 1.05, rate: 12, score: 200, hitW: 66, hitH: 122 },
+  disheveled: { file: 'assets/enemy-disheveled.png', fw: 145, fh: 164, frames: 12, scale: 0.87,  weight: 15, hp: 1, speedMul: 0.95, rate: 9,  score: 100, hitW: 63, hitH: 122, wobble: true },
+  fentfold:   { file: 'assets/enemy-fentfold.png',   fw: 176, fh: 155, frames: 12, scale: 0.77,  weight: 12, hp: 1, speedMul: 0.7,  rate: 6,  score: 100, hitW: 76, hitH: 98 },
+  brute:      { file: 'assets/enemy-brute.png',      fw: 120, fh: 165, frames: 12, scale: 1.02,  weight: 8,  hp: 3, speedMul: 0.6,  rate: 7,  score: 300, hitW: 84, hitH: 142 },
+  boar:       { file: 'assets/enemy-boar.png',       fw: 176, fh: 172, frames: 12, scale: 0.88,  weight: 10, hp: 1, speedMul: 1.6,  rate: 14, score: 200, hitW: 104, hitH: 122 },
 };
 
 // Breakable obstacles: 14-frame break sheets (projectile streak
