@@ -33,7 +33,8 @@ export const ENEMIES = {
 
 // Breakable obstacles: 14-frame break sheets (projectile streak
 // stripped), downscaled 0.25x, frame 0 = intact. scale sizes the
-// intact obstacle (ground ~95-110px tall). Hanging: bottom = visual
+// intact obstacle (ground ~110-125px tall, padB = transparent
+// frame px below artwork so ground art bottom sits on GROUND_Y). Hanging: bottom = visual
 // bottom px above ground (85: chest height on the ~178px player,
 // standing hitbox 135 clearly collides, roll hitbox 55 clears by
 // 30px); padB = transparent frame px below the artwork (chandelier
@@ -42,10 +43,10 @@ export const ENEMIES = {
 // hitW/hitH are forgiving display-px hitboxes whose bottom aligns
 // with the visual bottom, not the sprite frame bottom.
 export const OBSTACLES = {
-  crates:     { file: 'assets/obstacle-crates.png',     fw: 292, fh: 164, frames: 14, scale: 0.903, kind: 'ground',  hitW: 55, hitH: 85 },
-  haycart:    { file: 'assets/obstacle-haycart.png',    fw: 286, fh: 170, frames: 14, scale: 0.739, kind: 'ground',  hitW: 85, hitH: 75 },
-  barricade:  { file: 'assets/obstacle-barricade.png',  fw: 320, fh: 170, frames: 14, scale: 0.71,  kind: 'ground',  hitW: 80, hitH: 85 },
-  sacks:      { file: 'assets/obstacle-sacks.png',      fw: 320, fh: 160, frames: 14, scale: 0.622, kind: 'ground',  hitW: 80, hitH: 75 },
+  crates:     { file: 'assets/obstacle-crates.png',     fw: 292, fh: 164, frames: 14, scale: 0.95,  kind: 'ground',  padB: 12, hitW: 58, hitH: 90 },
+  haycart:    { file: 'assets/obstacle-haycart.png',    fw: 286, fh: 170, frames: 14, scale: 0.86,  kind: 'ground',  padB: 16, hitW: 92, hitH: 82 },
+  barricade:  { file: 'assets/obstacle-barricade.png',  fw: 320, fh: 170, frames: 14, scale: 0.76,  kind: 'ground',  padB: 3,  hitW: 86, hitH: 92 },
+  sacks:      { file: 'assets/obstacle-sacks.png',      fw: 320, fh: 160, frames: 14, scale: 0.74,  kind: 'ground',  padB: 0,  hitW: 90, hitH: 84 },
   sign:       { file: 'assets/obstacle-sign.png',       fw: 282, fh: 140, frames: 14, scale: 1.25,  kind: 'hanging', bottom: 85, padB: 0,  hitW: 75,  hitH: 95 },
   chandelier: { file: 'assets/obstacle-chandelier.png', fw: 263, fh: 180, frames: 14, scale: 1.161, kind: 'hanging', bottom: 85, padB: 44, hitW: 100, hitH: 95 },
 };

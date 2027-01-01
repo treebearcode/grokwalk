@@ -10,6 +10,7 @@ class GameScene extends Phaser.Scene {
       this.load.spritesheet('enemy-' + key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
     for (const [key, s] of Object.entries(OBSTACLES))
       this.load.spritesheet('obstacle-' + key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
+    this.load.image('background', 'assets/background.jpg');
   }
 
   create() {
@@ -19,14 +20,17 @@ class GameScene extends Phaser.Scene {
     this.attacking = false; this.smashing = false; this.rolling = false;
     this.airborne = false;
     this.invulnUntil = 0; this.spawnIn = 600; // px until next spawn
+    this.pickupIn = 8; // seconds to first coin (then 12-20s, 10% heart)
 
-    // background: gradient sky + scrolling ground stripes + distant silhouettes
-    const sky = this.add.graphics();
-    sky.fillGradientStyle(0x2a1e3f, 0x2a1e3f, 0x6b3a5e, 0x6b3a5e, 1);
-    sky.fillRect(0, 0, W, H);
-    this.hills = this.add.tileSprite(0, GROUND_Y - 60, W, 120, '__DEFAULT').setOrigin(0, 0).setAlpha(0);
-    this.groundGfx = this.add.graphics();
-    this.groundOffset = 0;
+    // background: painted medieval street (1830x870, pre-darkened),
+    // tilePositionY aligns its cobble surface with GROUND_Y=620;
+    // slow parallax scroll. Dark strip fills below the street.
+    this.bg = this.add.tileSprite(0, 0, W, H, 'background').setOrigin(0, 0).setDepth(-2);
+    this.bg.tilePositionY = 160;
+    this.add.rectangle(0, H - 14, W, 14, 0x241a33).setOrigin(0, 0).setDepth(-1);
+    // soft shadow lane at feet level for character readability
+    this.add.rectangle(0, GROUND_Y - 2, W, 10, 0x000000, 0.22).setOrigin(0, 0).setDepth(0);
+    this.makePickupTextures();
 
     for (const [key, s] of Object.entries(SHEETS)) {
       const rate = key === 'walk' ? 12 : key === 'roll' ? 23 : key === 'smash' ? 14 : 16;
@@ -45,18 +49,20 @@ class GameScene extends Phaser.Scene {
 
     this.enemies = this.physics.add.group();
     this.obstacles = this.physics.add.group();
+    this.pickups = this.physics.add.group();
 
     this.physics.add.overlap(this.player, this.enemies, (p, e) => this.hitEnemy(e));
     this.physics.add.overlap(this.player, this.obstacles, (p, o) => this.hitObstacle(o));
+    this.physics.add.overlap(this.player, this.pickups, (p, pk) => this.collectPickup(pk));
 
     // HUD
-    const style = { fontFamily: 'monospace', fontSize: '22px', color: '#ffffff' };
+    const style = { fontFamily: 'monospace', fontSize: '22px', color: '#ffffff', stroke: '#1a1026', strokeThickness: 4 };
     this.hudScore = this.add.text(16, 12, '', style).setDepth(10);
     this.hudLives = this.add.text(16, 42, '', style).setDepth(10);
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-jump4', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-polish1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -216,7 +222,16 @@ class GameScene extends Phaser.Scene {
     this.player.once('animationcomplete', () => { this.attacking = false; });
     // hit window in front of her
     this.time.delayedCall(150, () => {
-      for (const e of [...this.enemies.getChildren()]) {
+      this.pickupIn -= dt;
+    if (this.pickupIn <= 0) { this.spawnPickup(); this.pickupIn = Phaser.Math.FloatBetween(12, 20); }
+    for (const pk of [...this.pickups.getChildren()]) {
+      pk.body.setVelocityX(-this.speed);
+      pk.y = pk.getData('baseY') + Math.sin(time / 260 + pk.getData('phase')) * 8;
+      if (pk.getData('type') === 'coin') pk.scaleX = Math.abs(Math.sin(time / 220 + pk.getData('phase'))) * 0.85 + 0.15;
+      if (pk.x < -80) pk.destroy();
+    }
+
+    for (const e of [...this.enemies.getChildren()]) {
         if (e.active && Math.abs(e.x - this.player.x) < 190 && Math.abs(e.y - this.player.y) < 200) this.damageEnemy(e);
       }
       for (const o of [...this.obstacles.getChildren()]) {
@@ -361,7 +376,7 @@ class GameScene extends Phaser.Scene {
       const types = Object.keys(OBSTACLES).filter(k => OBSTACLES[k].kind === kind);
       const type = types[Math.floor(Math.random() * types.length)];
       const cfg = OBSTACLES[type];
-      const y = kind === 'ground' ? GROUND_Y : GROUND_Y - cfg.bottom + (cfg.padB || 0) * cfg.scale;
+      const y = kind === 'ground' ? GROUND_Y + (cfg.padB || 0) * cfg.scale : GROUND_Y - cfg.bottom + (cfg.padB || 0) * cfg.scale;
       const o = this.obstacles.create(W + 140, y, 'obstacle-' + type).setOrigin(0.5, 1);
       o.setScale(cfg.scale);
       o.setFrame(0);
@@ -378,6 +393,51 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  makePickupTextures() {
+    if (!this.textures.exists('coin')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffc933, 1); g.fillCircle(22, 22, 20);
+      g.lineStyle(4, 0xb97e10, 1); g.strokeCircle(22, 22, 18);
+      g.fillStyle(0xffe27a, 1); g.fillCircle(22, 22, 12);
+      g.fillStyle(0xfff6c9, 1); g.fillCircle(16, 15, 5);
+      g.generateTexture('coin', 44, 44); g.clear();
+      g.fillStyle(0xff4d6d, 1);
+      g.fillCircle(15, 16, 11); g.fillCircle(33, 16, 11);
+      g.fillTriangle(5, 20, 43, 20, 24, 44);
+      g.fillStyle(0xff8fa8, 1); g.fillCircle(14, 13, 5);
+      g.generateTexture('heart', 48, 46); g.destroy();
+    }
+  }
+
+  spawnPickup() {
+    const heart = Math.random() < 0.1 && this.lives < 5;
+    const type = heart ? 'heart' : 'coin';
+    // coins at high-jump height (~300px up: high apex 324, normal 190
+    // cannot reach); hearts reachable by normal or high jump
+    const h = heart ? Phaser.Math.Between(170, 300) : Phaser.Math.Between(285, 315);
+    const pk = this.pickups.create(W + 80, GROUND_Y - h, type).setDepth(5);
+    pk.body.setAllowGravity(false);
+    pk.body.setSize(52, 52);
+    pk.setData({ type, baseY: GROUND_Y - h, phase: Math.random() * Math.PI * 2 });
+    pk.body.setVelocityX(-this.speed);
+  }
+
+  collectPickup(pk) {
+    if (!pk.active) return;
+    const type = pk.getData('type');
+    let label;
+    if (type === 'heart') { this.lives = Math.min(5, this.lives + 1); label = '+1 HP'; }
+    else { this.score += 100; this.meter = Math.min(100, this.meter + 12); label = '+100'; }
+    for (let i = 0; i < 8; i++) {
+      const sp = this.add.circle(pk.x, pk.y, 3, type === 'heart' ? 0xff8fa8 : 0xffe27a).setDepth(6);
+      this.tweens.add({ targets: sp, x: pk.x + Phaser.Math.Between(-46, 46), y: pk.y + Phaser.Math.Between(-46, 30), alpha: 0, duration: 420, onComplete: () => sp.destroy() });
+    }
+    const t = this.add.text(pk.x, pk.y - 36, label, { fontFamily: 'monospace', fontSize: '20px', color: type === 'heart' ? '#ff8fa8' : '#ffe27a' }).setOrigin(0.5).setDepth(6);
+    this.tweens.add({ targets: t, y: t.y - 44, alpha: 0, duration: 650, onComplete: () => t.destroy() });
+    pk.destroy();
+    this.updateHud();
+  }
+
   updateHud() {
     this.hudScore.setText(`Score ${Math.floor(this.score)}  Kills ${this.kills}`);
     this.hudLives.setText('♥'.repeat(Math.max(0, this.lives)));
@@ -387,14 +447,7 @@ class GameScene extends Phaser.Scene {
 
   update(time, delta) {
     const dt = delta / 1000;
-    // ground
-    this.groundOffset = (this.groundOffset + (this.state === 'play' ? this.speed * dt : 0)) % 64;
-    const g = this.groundGfx;
-    g.clear();
-    g.fillStyle(0x3d2b4f, 1); g.fillRect(0, GROUND_Y, W, H - GROUND_Y);
-    g.fillStyle(0xffd7f2, 1); g.fillRect(0, GROUND_Y, W, 4);
-    g.fillStyle(0x54397a, 1);
-    for (let x = -this.groundOffset; x < W; x += 64) g.fillRect(x, GROUND_Y + 18, 34, 6);
+    if (this.state === 'play') this.bg.tilePositionX += this.speed * 0.38 * dt; // parallax
 
     if (this.state !== 'play') return;
 
