@@ -49,7 +49,7 @@ export const ENEMIES = {
   secret:     { file: 'assets/enemy-secret.png',     fw: 157, fh: 184, frames: 12, scale: 0.78,  weight: 15, hp: 2, speedMul: 1.05, rate: 12, score: 200, hitW: 66, hitH: 122 },
   disheveled: { file: 'assets/enemy-disheveled.png', fw: 145, fh: 164, frames: 12, scale: 0.87,  weight: 15, hp: 1, speedMul: 0.95, rate: 9,  score: 100, hitW: 63, hitH: 122 },
   fentfold:   { file: 'assets/enemy-fentfold.png',   fw: 176, fh: 155, frames: 12, scale: 0.77,  weight: 12, hp: 1, speedMul: 0.7,  rate: 6,  score: 100, hitW: 76, hitH: 98 },
-  brute:      { file: 'assets/enemy-brute.png',      fw: 120, fh: 165, frames: 12, scale: 1.02,  weight: 8,  hp: 3, speedMul: 0.6,  rate: 7,  score: 300, hitW: 84, hitH: 142 },
+  brute:      { file: 'assets/enemy-brute.png',      fw: 120, fh: 165, frames: 12, scale: 1.02,  weight: 8,  hp: 2, speedMul: 0.6,  rate: 7,  score: 300, hitW: 84, hitH: 142 },
   boar:       { file: 'assets/enemy-boar.png',       fw: 176, fh: 172, frames: 12, scale: 0.88,  weight: 10, hp: 1, speedMul: 1.6,  rate: 14, score: 200, hitW: 104, hitH: 122 },
 };
 

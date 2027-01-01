@@ -93,7 +93,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-fix3', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-fix4', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -742,9 +742,10 @@ class GameScene extends Phaser.Scene {
   // briefcase block (cyan flash + BLOCK). Guard is per-swing (an
   // enemy takes at most one hit per swing, via window or overlap),
   // not a time cooldown, so a chained swing can hit immediately.
-  // Knockback 420px/s x 320ms (~134px) buys a full swing cycle:
-  // the old +60px meant even a perfect max-range first hit had the
-  // 3HP brute in contact before the third swing landed.
+  // Knockback is the original small shove, 300px/s x 200ms
+  // (+60px total): the brute is 2HP now, so two chained swings
+  // kill it before contact without the hard knockback -- the
+  // active window, input buffering and body resync do the work.
   damageEnemy(e) {
     if (!e.active || e.getData('lastSwingHit') === this.swingId) return;
     e.setData('lastSwingHit', this.swingId);
@@ -755,7 +756,7 @@ class GameScene extends Phaser.Scene {
     const blocked = e.getData('type') === 'secret';
     e.setTint(blocked ? 0x99eeff : 0xffffff);
     this.time.delayedCall(140, () => { if (e.active) e.clearTint(); });
-    e.setData('knockT', 0.32);
+    e.setData('knockT', 0.2);
     if (blocked) {
       const t = this.add.text(e.x, e.y - 165, 'BLOCK', { fontFamily: 'monospace', fontSize: '18px', color: '#99eeff' }).setOrigin(0.5);
       this.tweens.add({ targets: t, y: t.y - 40, alpha: 0, duration: 500, onComplete: () => t.destroy() });
@@ -1042,7 +1043,7 @@ class GameScene extends Phaser.Scene {
       if (e.getData('pitFall')) { if (this.updatePitFall(e, dt)) e.destroy(); continue; }
       const cfg = ENEMIES[e.getData('type')];
       const knockT = e.getData('knockT') || 0;
-      if (knockT > 0) { e.setData('knockT', knockT - dt); e.setVelocityX(420); } // knocked right
+      if (knockT > 0) { e.setData('knockT', knockT - dt); e.setVelocityX(300); } // knocked right, +60px total
       else e.setVelocityX(-(this.speed + 90) * cfg.speedMul); // constant approach speed
       const esh = e.getData('shadow'); if (esh) esh.x = e.x;
       if (e.x < -160) e.destroy();
