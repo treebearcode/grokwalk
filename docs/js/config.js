@@ -60,29 +60,36 @@ export const ENEMIES = {
 // Dragon: 3-pose sheet (closed / charging / spitting, baked downward
 // flame stripped, jaw rebuilt from the charging pose), frame 205x256,
 // mouth at frame (102,168) so mouthDy px below centre at displayH.
-// Mounts random: high flame centre 95px up (jet core 77-113px up:
-// standing hitbox 135 collides, roll hitbox 55 clears by 22px) or
-// low flame 28px up (core 10-46px up: standing AND roll collide,
-// jump clears once feet rise >46px). Jet 260px long, core 36px tall.
-// Cycle idle -> charge 0.8s (glow telegraph) -> spit 1.2s -> cooldown.
-// Spit starts when the mouth is 464 + 0.7*speed px out, so the jet tip
-// reaches the player 0.7s after ignition and the flame cuts off 0.5s
-// later: danger window ~0.5s at any speed, inside one roll (0.70s)
-// or one jump's time above ankle height (~0.71s). Scrolls at world
-// speed on the wall layer (depth behind gameplay); parallax scroll
-// would park the jet on the player for seconds.
-// Pit: floor is scrolling 128px stone segments; a pit segment (256px,
-// spike slab sprite inset, top rim at the ground line) occasionally
-// replaces two segments. Hazard is the inner spike bed, +-78px from
-// segment centre; grounded feet inside it take damage. Normal jump
-// carries ~260px at base speed, so the 156px hazard clears easily.
+// It spits TOWARD THE SCREEN, not at the player: a radial fireball
+// (16-frame explosion sheet, frames recentred, played fast at 20fps
+// with layered translucent copies, scale-up, rotation jitter, radial
+// embers and a pulsing glow) expands in front of the ornament at
+// mount height. Hazard is a circle (r=44, the white-hot core; the
+// visual fireball is ~1.7x that) at the mouth during peak frames 4-8
+// only. Mounts random: high centre 110px up (hazard bottom 66px up:
+// standing hitbox 135 collides, roll hitbox 55 clears by 11px) or
+// low centre 40px up (hazard top 84px up: standing AND roll collide,
+// jump clears with feet >84px at centre crossing, less at the edge).
+// Cycle idle -> charge 0.8s (glow telegraph) -> spit 0.85s -> cooldown.
+// Spit starts when the ornament is 180 + 0.38*speed px out, so it
+// crosses the player (x=180) 0.38s after ignition, mid-peak-frame,
+// at any speed. Scrolls at world speed on the wall layer (depth
+// behind gameplay); the fireball layers sit in front of the player.
+// Pit: floor is scrolling 128px stone segments; a pit segment (256px
+// cross-section asset, slab top flush with the ground line, spikes
+// below floor level, underside cropped by the screen bottom)
+// occasionally replaces two segments. Hazard is the pit opening,
+// +-46px from segment centre (opening ~+-36px + margin); grounded
+// feet inside it take damage. Normal jump carries ~260px at base
+// speed, so the 92px hazard clears easily.
 export const TRAPS = {
   dragon: {
     file: 'assets/dragon.png', fw: 205, fh: 256, displayH: 150, mouthDy: 23,
-    highMouthY: GROUND_Y - 95, lowMouthY: GROUND_Y - 28,
-    jetLen: 260, jetHalfH: 18, chargeTime: 0.8, spitTime: 1.2,
+    highMouthY: GROUND_Y - 110, lowMouthY: GROUND_Y - 40,
+    chargeTime: 0.8, spitTime: 0.85, hazardR: 44,
+    flame: { file: 'assets/flame.png', fw: 160, fh: 220, frames: 16, rate: 20, peak: [4, 8] },
   },
-  pit: { file: 'assets/spike-pit.png', segW: 256, displayH: 126, hazardHalfW: 78 },
+  pit: { file: 'assets/spike-pit.png', segW: 256, displayH: 112, hazardHalfW: 46 },
 };
 
 export const OBSTACLES = {

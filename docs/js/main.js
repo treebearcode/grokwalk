@@ -11,6 +11,7 @@ class GameScene extends Phaser.Scene {
     for (const [key, s] of Object.entries(OBSTACLES))
       this.load.spritesheet('obstacle-' + key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
     this.load.spritesheet('dragon', TRAPS.dragon.file, { frameWidth: TRAPS.dragon.fw, frameHeight: TRAPS.dragon.fh });
+    this.load.spritesheet('flame', TRAPS.dragon.flame.file, { frameWidth: TRAPS.dragon.flame.fw, frameHeight: TRAPS.dragon.flame.fh });
     this.load.image('spike-pit', TRAPS.pit.file);
     this.load.image('wall-tile', 'assets/wall-tile.jpg');
     for (const [key, s] of Object.entries(FLAIR))
@@ -86,7 +87,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-traps1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-traps2', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -212,13 +213,16 @@ class GameScene extends Phaser.Scene {
   }
 
   // append one floor segment at x; returns its width. A queued pit
-  // takes the next offscreen slot (256px, spike slab inset with its
-  // rim at the ground line) instead of two stone segments.
+  // takes the next offscreen slot (256px cross-section inset into
+  // the floor: slab top flush with the ground line, spikes below
+  // floor level, rocky underside cropped by the screen bottom)
+  // instead of two stone segments.
   addFloorSegment(x) {
     if (this.pitQueued && x >= W - 160) {
       this.pitQueued = false;
-      const img = this.add.image(x, GROUND_Y - 8, 'spike-pit').setOrigin(0, 0).setDepth(-1);
+      const img = this.add.image(x, GROUND_Y, 'spike-pit').setOrigin(0, 0).setDepth(-1);
       img.setDisplaySize(TRAPS.pit.segW, TRAPS.pit.displayH);
+      img.setTint(0xd6cfe2); // settle the brighter slab into the floor palette
       this.floorSegs.push({ img, x, w: TRAPS.pit.segW, kind: 'pit' });
       return TRAPS.pit.segW;
     }
@@ -261,13 +265,15 @@ class GameScene extends Phaser.Scene {
   // dragon-head wall ornament trap. Mounted on the wall layer
   // (depth 1, behind obstacles/player) but scrolls at world speed
   // like other obstacles. Random mount: high = roll under the flame,
-  // low = jump over it. Cycle idle -> charge -> spit -> cooldown,
-  // triggered by distance so the danger window is ~0.5s at any speed
-  // (see TRAPS in config.js). Unbreakable: swings clang off it.
+  // low = jump over it. It spits toward the screen: a radial
+  // fireball expands in front of the ornament at mount height.
+  // Cycle idle -> charge -> spit -> cooldown, triggered by distance
+  // so peak frames cross the player at any speed (see TRAPS in
+  // config.js). Unbreakable: swings clang off it.
   spawnDragon(mount = Math.random() < 0.5 ? 'high' : 'low') {
     const cfg = TRAPS.dragon;
     const mouthY = mount === 'high' ? cfg.highMouthY : cfg.lowMouthY;
-    const spitX = 464 + this.speed * 0.7;
+    const spitX = 180 + this.speed * 0.38;
     const chargeX = spitX + this.speed * cfg.chargeTime;
     const x = Math.max(W + 150, chargeX + 70);
     const img = this.add.sprite(x, mouthY - cfg.mouthDy, 'dragon').setDepth(1);
@@ -275,25 +281,106 @@ class GameScene extends Phaser.Scene {
     img.setFrame(0);
     const glow = this.add.image(x, mouthY, 'torch-glow').setDepth(5)
       .setBlendMode(Phaser.BlendModes.ADD).setTint(0xff7722).setAlpha(0);
-    const jetGlow = this.add.image(x, mouthY, 'torch-glow').setDepth(4)
+    const flameGlow = this.add.image(x, mouthY, 'torch-glow').setDepth(4)
       .setBlendMode(Phaser.BlendModes.ADD).setTint(0xff6611).setAlpha(0);
+    // fireball layers, in front of the player (toward screen):
+    // back copy larger/translucent/frame-behind, main, front copy
+    // smaller/translucent/frame-ahead, counter-rotating
+    const mkLayer = (depth, alpha, add) => {
+      const s = this.add.sprite(x, mouthY, 'flame').setDepth(depth).setAlpha(alpha).setVisible(false);
+      if (add) s.setBlendMode(Phaser.BlendModes.ADD);
+      return s;
+    };
+    const flameBack = mkLayer(5, 0.42, true);
+    const flame = mkLayer(6, 0.96, false);
+    const flameFront = mkLayer(7, 0.34, true);
     const d = {
-      img, glow, jetGlow, mount, mouthY, x, state: 'idle', t: 0,
-      chargeX, spitX, phase: Math.random() * Math.PI * 2,
-      clangReadyAt: 0, fireAcc: 0, emberAcc: 0,
+      img, glow, flameGlow, flame, flameBack, flameFront, mount, mouthY, x,
+      state: 'idle', t: 0, chargeX, spitX, phase: Math.random() * Math.PI * 2,
+      clangReadyAt: 0, emberAcc: 0, smokeAcc: 0, flameFrame: -1,
     };
     this.dragons.push(d);
     return d;
   }
 
-  // current flame-jet length: fast ignition growth, die-down shrink
-  // in the last 0.25s of the spit
-  jetLenNow(d) {
-    if (d.state !== 'spit') return 0;
-    const cfg = TRAPS.dragon;
-    const grow = Math.min(1, d.t / 0.16);
-    const dieT = Phaser.Math.Clamp((d.t - (cfg.spitTime - 0.25)) / 0.25, 0, 1);
-    return cfg.jetLen * grow * (1 - 0.35 * dieT * dieT);
+  // toward-screen fireball for one spit frame: sheet frames played
+  // fast (manual frame from d.t so layers can offset), whole sprite
+  // scaling up toward the camera the entire spit (smoke included),
+  // rotation jitter, offset translucent layers, pulsing glow,
+  // radial embers (+ smoke as it dissipates). Hazard circle at the
+  // mouth during peak frames only.
+  updateFlame(d, dt, time) {
+    const cfg = TRAPS.dragon, fc = cfg.flame;
+    const p = Phaser.Math.Clamp(d.t / cfg.spitTime, 0, 1);
+    const frame = Math.min(fc.frames - 1, Math.floor(d.t * fc.rate));
+    d.flameFrame = frame;
+    const easeOut = 1 - Math.pow(1 - Math.min(1, p / 0.5), 3);
+    const pulse = 1 + 0.045 * Math.sin(time / 38 + d.phase);
+    const s = (p < 0.5 ? 0.4 + 0.55 * easeOut : 0.95 + 0.27 * (p - 0.5) * 2) * pulse;
+    const jitter = Math.sin(time / 47 + d.phase) * 0.07 + Phaser.Math.FloatBetween(-0.025, 0.025);
+    const layers = [
+      [d.flameBack, frame - 2, 1.22, 12, -9, 0.5 + d.t * 0.9],
+      [d.flame, frame, 1, 0, 0, jitter],
+      [d.flameFront, frame + 1, 0.82, -11, 8, -0.45 - d.t * 0.7],
+    ];
+    for (const [spr, f, mul, ox, oy, rot] of layers) {
+      spr.setVisible(true)
+        .setFrame(Phaser.Math.Clamp(f, 0, fc.frames - 1))
+        .setPosition(d.x + ox * s, d.mouthY + oy * s)
+        .setScale(s * mul, s * mul * 0.92)
+        .setRotation(rot);
+    }
+    const flick = Math.sin(time / 43 + d.phase) * 0.5 + Math.sin(time / 19 + d.phase * 3.1) * 0.5;
+    d.flameGlow.setPosition(d.x, d.mouthY)
+      .setScale(2.6 * s * (1 + 0.16 * Math.sin(time / 41 + d.phase) + flick * 0.08))
+      .setAlpha(0.5 + flick * 0.18);
+    d.glow.setAlpha(0.8 + flick * 0.18).setScale(2.1 + flick * 0.25);
+    // radial embers flying out of the fireball toward the screen
+    d.emberAcc += dt * 95;
+    while (d.emberAcc >= 1) { d.emberAcc -= 1; this.spawnFlameEmber(d, s); }
+    if (p > 0.55) {
+      d.smokeAcc += dt * 26;
+      while (d.smokeAcc >= 1) { d.smokeAcc -= 1; this.spawnFlameSmoke(d, s); }
+    }
+    // damage: hazard circle (white-hot core) during peak frames
+    if (frame >= fc.peak[0] && frame <= fc.peak[1]) {
+      const b = this.player.body;
+      const nx = Phaser.Math.Clamp(d.x, b.x, b.x + b.width);
+      const ny = Phaser.Math.Clamp(d.mouthY, b.y, b.y + b.height);
+      if (Math.hypot(d.x - nx, d.mouthY - ny) < cfg.hazardR) this.hurt();
+    }
+  }
+
+  spawnFlameEmber(d, s) {
+    const ang = Math.random() * Math.PI * 2;
+    const spd = Phaser.Math.FloatBetween(50, 300);
+    this.spawnParticle({
+      kind: 'ember', depth: 7,
+      x: d.x + Math.cos(ang) * 22 * s,
+      y: d.mouthY + Math.sin(ang) * 22 * s,
+      vx: Math.cos(ang) * spd - this.speed * 0.5,
+      vy: Math.sin(ang) * spd - 30,
+      life: Phaser.Math.FloatBetween(0.4, 0.9),
+      size: Phaser.Math.FloatBetween(3, 7),
+      alpha0: 0.95, color: Math.random() < 0.5 ? 0xffc933 : 0xff8f00,
+      drag: 0.85, buoy: -60, turb: 90, flicker: 0.55,
+    });
+  }
+
+  spawnFlameSmoke(d, s) {
+    const ang = Math.random() * Math.PI * 2;
+    const spd = Phaser.Math.FloatBetween(20, 110);
+    this.spawnParticle({
+      kind: 'smoke', smoke: true, depth: 5,
+      x: d.x + Math.cos(ang) * 30 * s,
+      y: d.mouthY + Math.sin(ang) * 30 * s,
+      vx: Math.cos(ang) * spd - this.speed * 0.55,
+      vy: Math.sin(ang) * spd - 55,
+      life: Phaser.Math.FloatBetween(0.7, 1.1),
+      size: Phaser.Math.FloatBetween(34, 60),
+      alpha0: 0.16, colors: [0x554a5e, 0x453d4e, 0x37303f],
+      drag: 0.5, buoy: -55, turb: 60,
+    });
   }
 
   updateDragons(dt, time) {
@@ -314,42 +401,32 @@ class GameScene extends Phaser.Scene {
       if (d.state === 'charge') {
         const p = d.t / cfg.chargeTime;
         d.glow.setAlpha(0.18 + 0.6 * p + flick * 0.08).setScale(0.7 + 1.15 * p + flick * 0.08);
-        d.jetGlow.setAlpha(0);
+        d.flameGlow.setAlpha(0);
         d.emberAcc += dt * (6 + 26 * p);
         while (d.emberAcc >= 1) { d.emberAcc -= 1; this.spawnEmber(d.x - 8, d.mouthY, true); }
       } else if (d.state === 'spit') {
-        const len = this.jetLenNow(d);
-        d.glow.setAlpha(0.8 + flick * 0.18).setScale(2.1 + flick * 0.25);
-        d.jetGlow.setPosition(d.x - len / 2, d.mouthY)
-          .setScale(Math.max(0.1, len / 110), 0.85 + flick * 0.1)
-          .setAlpha(0.3 + flick * 0.09);
-        d.fireAcc += dt * 270;
-        while (d.fireAcc >= 1) { d.fireAcc -= 1; this.spawnFireParticle(d); }
-        d.emberAcc += dt * 38;
-        while (d.emberAcc >= 1) { d.emberAcc -= 1; this.spawnEmber(d.x - Phaser.Math.Between(0, 200), d.mouthY + Phaser.Math.Between(-14, 14), false); }
-        // damage: rectangle matching the jet core, spit only
-        const b = this.player.body;
-        if (b.x < d.x + 6 && b.x + b.width > d.x - len &&
-            b.y < d.mouthY + cfg.jetHalfH && b.y + b.height > d.mouthY - cfg.jetHalfH) this.hurt();
+        this.updateFlame(d, dt, time);
       } else if (d.state === 'cooldown') {
         d.glow.setAlpha(Math.max(0, 0.45 - d.t * 0.75)).setScale(1.4);
-        d.jetGlow.setAlpha(0);
+        d.flameGlow.setAlpha(0);
+        d.flame.setVisible(false); d.flameBack.setVisible(false); d.flameFront.setVisible(false);
         if (d.t < 0.5) {
           d.emberAcc += dt * 12;
           while (d.emberAcc >= 1) { d.emberAcc -= 1; this.spawnEmber(d.x - 8, d.mouthY, true); }
         }
       } else {
-        d.glow.setAlpha(0); d.jetGlow.setAlpha(0);
+        d.glow.setAlpha(0); d.flameGlow.setAlpha(0);
       }
 
       if (d.x < -200) {
-        d.img.destroy(); d.glow.destroy(); d.jetGlow.destroy();
+        d.img.destroy(); d.glow.destroy(); d.flameGlow.destroy();
+        d.flame.destroy(); d.flameBack.destroy(); d.flameFront.destroy();
         this.dragons.splice(this.dragons.indexOf(d), 1);
       }
     }
   }
 
-  // pooled soft-dot particles (fire / embers / smoke / clang sparks)
+  // pooled soft-dot particles (embers / smoke / clang sparks)
   spawnParticle(o) {
     let p = this.particles.find(q => !q.active);
     if (!p) {
@@ -366,31 +443,6 @@ class GameScene extends Phaser.Scene {
       .setBlendMode(p.smoke ? Phaser.BlendModes.NORMAL : Phaser.BlendModes.ADD)
       .setTint(p.colors ? p.colors[0] : p.color);
     return p;
-  }
-
-  // one flame-jet particle: layered white/yellow core, orange mid,
-  // red-orange outer shell, occasional smoke. Velocity carries the
-  // world scroll so the jet extends ~260px from the moving mouth;
-  // size swells then tapers to the tip, colour cools with age.
-  spawnFireParticle(d) {
-    const gauss = () => (Math.random() + Math.random() - 1);
-    const roll = Math.random();
-    let layer;
-    if (roll < 0.08) layer = { spread: 15, size: [46, 72], vel: [150, 260], life: [0.7, 1.0], alpha0: 0.15, smoke: true, colors: [0x554a5e, 0x453d4e, 0x37303f] };
-    else if (roll < 0.38) layer = { spread: 5, size: [15, 23], vel: [740, 910], life: [0.42, 0.54], alpha0: 0.9, colors: [0xfff6c9, 0xffe27a, 0xffa726, 0xff5722] };
-    else if (roll < 0.78) layer = { spread: 11, size: [25, 39], vel: [610, 770], life: [0.46, 0.6], alpha0: 0.72, colors: [0xffe27a, 0xffa726, 0xff6d00, 0xe64a19] };
-    else layer = { spread: 19, size: [38, 56], vel: [490, 650], life: [0.5, 0.68], alpha0: 0.5, colors: [0xffa726, 0xff6d00, 0xe64a19, 0xb23c17] };
-    this.spawnParticle({
-      kind: 'fire', smoke: !!layer.smoke, depth: layer.smoke ? 5 : 6,
-      x: d.x - 12 + Math.random() * 12,
-      y: d.mouthY + gauss() * layer.spread,
-      vx: -(this.speed * 0.85 + Phaser.Math.FloatBetween(layer.vel[0], layer.vel[1]) * 0.78),
-      vy: gauss() * 42,
-      life: Phaser.Math.FloatBetween(layer.life[0], layer.life[1]),
-      size: Phaser.Math.FloatBetween(layer.size[0], layer.size[1]),
-      alpha0: layer.alpha0, colors: layer.colors,
-      drag: 0.35, buoy: layer.smoke ? -55 : -38, turb: 260, stretch: 1.9, flicker: 0.22,
-    });
   }
 
   spawnEmber(x, y, rising) {
@@ -453,10 +505,7 @@ class GameScene extends Phaser.Scene {
       p.vy += (p.buoy + p.grav + Math.sin(p.age * 17 + p.phase) * p.turb) * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      // swell then taper; alpha in fast, out over the last 45%
-      const sizeCurve = p.kind === 'fire'
-        ? (0.55 + 0.85 * Math.min(1, t / 0.45)) * (1 - 0.68 * Math.max(0, (t - 0.55) / 0.45))
-        : 1 - 0.4 * t;
+      const sizeCurve = 1 - 0.4 * t;
       const size = p.size * sizeCurve;
       const fade = Math.min(1, t / 0.08) * (t > 0.68 ? 1 - (t - 0.68) / 0.32 : 1);
       const flick = 1 - p.flicker / 2 + p.flicker * (0.5 + 0.5 * Math.sin(time / 27 + p.phase * 7));
