@@ -47,7 +47,7 @@ export const SHEETS = {
 export const ENEMIES = {
   fedora:     { file: 'assets/enemy-fedora.png',     fw: 124, fh: 198, frames: 12, scale: 1.05,  weight: 40, hp: 1, speedMul: 1.0,  rate: 10, score: 100, hitW: 74, hitH: 135 },
   secret:     { file: 'assets/enemy-secret.png',     fw: 157, fh: 184, frames: 12, scale: 0.78,  weight: 15, hp: 2, speedMul: 1.05, rate: 12, score: 200, hitW: 66, hitH: 122 },
-  disheveled: { file: 'assets/enemy-disheveled.png', fw: 145, fh: 164, frames: 12, scale: 0.87,  weight: 15, hp: 1, speedMul: 0.95, rate: 9,  score: 100, hitW: 63, hitH: 122, wobble: true },
+  disheveled: { file: 'assets/enemy-disheveled.png', fw: 145, fh: 164, frames: 12, scale: 0.87,  weight: 15, hp: 1, speedMul: 0.95, rate: 9,  score: 100, hitW: 63, hitH: 122 },
   fentfold:   { file: 'assets/enemy-fentfold.png',   fw: 176, fh: 155, frames: 12, scale: 0.77,  weight: 12, hp: 1, speedMul: 0.7,  rate: 6,  score: 100, hitW: 76, hitH: 98 },
   brute:      { file: 'assets/enemy-brute.png',      fw: 120, fh: 165, frames: 12, scale: 1.02,  weight: 8,  hp: 3, speedMul: 0.6,  rate: 7,  score: 300, hitW: 84, hitH: 142 },
   boar:       { file: 'assets/enemy-boar.png',       fw: 176, fh: 172, frames: 12, scale: 0.88,  weight: 10, hp: 1, speedMul: 1.6,  rate: 14, score: 200, hitW: 104, hitH: 122 },
@@ -63,7 +63,10 @@ export const ENEMIES = {
 // frame has 44, so its visual bottom sat ~51px above its sprite
 // bottom and read as clearable while the hitbox still penalised).
 // hitW/hitH are forgiving display-px hitboxes whose bottom aligns
-// with the visual bottom, not the sprite frame bottom.
+// with the visual bottom, not the sprite frame bottom. padB is
+// measured to the artwork's mass bottom, not its alpha bbox:
+// crates' bbox pad is 13 but the crate base ends at pad 16 (sparse
+// fringe below), so padB 12 left it floating ~4px.
 // Wall/floor traps (unbreakable): dragon-head ornament + spike pit.
 // Dragon: 3-pose sheet (closed / charging / spitting, baked downward
 // flame stripped, jaw rebuilt from the charging pose), frame 205x256,
@@ -109,7 +112,7 @@ export const TRAPS = {
 };
 
 export const OBSTACLES = {
-  crates:     { file: 'assets/obstacle-crates.png',     fw: 292, fh: 164, frames: 14, scale: 0.95,  kind: 'ground',  padB: 12, hitW: 58, hitH: 90 },
+  crates:     { file: 'assets/obstacle-crates.png',     fw: 292, fh: 164, frames: 14, scale: 0.95,  kind: 'ground',  padB: 16, hitW: 58, hitH: 90 },
   haycart:    { file: 'assets/obstacle-haycart.png',    fw: 286, fh: 170, frames: 14, scale: 0.86,  kind: 'ground',  padB: 16, hitW: 92, hitH: 82 },
   barricade:  { file: 'assets/obstacle-barricade.png',  fw: 320, fh: 170, frames: 14, scale: 0.76,  kind: 'ground',  padB: 3,  hitW: 86, hitH: 92 },
   sacks:      { file: 'assets/obstacle-sacks.png',      fw: 320, fh: 160, frames: 14, scale: 0.74,  kind: 'ground',  padB: 0,  hitW: 90, hitH: 84 },

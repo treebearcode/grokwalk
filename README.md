@@ -12,8 +12,8 @@ Chrome-dino-style auto-runner starring Grok. Phaser 3, ES modules in `docs/`, se
 
 Jump ground obstacles, roll under hanging ones, blender the mob.
 Enemies: fedora spear (common), secret service (2 HP, briefcase block),
-disheveled (erratic speed), fent-fold (slow, low), neckbeard brute
-(3 HP, slow), boar rider (fast). Obstacles (crates, hay cart, spike
+disheveled (steady shuffle), fent-fold (slow, low), neckbeard brute
+(3 HP, slow, knocked back hard by swings), boar rider (fast). Obstacles (crates, hay cart, spike
 barricade, grain sacks, tavern sign, chandelier) break when swung.
 Score from distance + kills; speed ramps up. Spinning W coins
 (W front, smug Grok on the back) and rare heart crystals (+1 life)
