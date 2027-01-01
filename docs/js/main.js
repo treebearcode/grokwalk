@@ -26,11 +26,20 @@ class GameScene extends Phaser.Scene {
     // ceiling beam at top for hanging obstacles to mount from,
     // tilePositionY aligns its stone floor with GROUND_Y=620;
     // slow parallax scroll. Dark strip fills below the street.
-    this.bg = this.add.tileSprite(0, 0, W, H, 'background').setOrigin(0, 0).setDepth(-2);
-    this.bg.tilePositionY = 123;
-    this.add.rectangle(0, H - 14, W, 14, 0x241a33).setOrigin(0, 0).setDepth(-1);
-    // soft shadow lane at feet level for character readability
-    this.add.rectangle(0, GROUND_Y - 2, W, 10, 0x000000, 0.22).setOrigin(0, 0).setDepth(0);
+    // plain muted castle wall (cropped, not squashed) above a flat
+    // code-drawn stone floor so ground obstacles sit on a clean line
+    this.bg = this.add.tileSprite(0, 0, W, GROUND_Y, 'background').setOrigin(0, 0).setDepth(-2);
+    this.bg.setTileScale(0.55, 0.55);
+    if (!this.textures.exists('floor')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0x4a4453, 1); g.fillRect(0, 0, 128, H - GROUND_Y);
+      g.fillStyle(0x5a5468, 1); g.fillRect(0, 0, 128, 8);
+      g.lineStyle(3, 0x38323f, 1); g.lineBetween(0, 0, 0, H - GROUND_Y);
+      g.lineStyle(2, 0x403a4a, 1); g.lineBetween(0, 46, 128, 46);
+      g.generateTexture('floor', 128, H - GROUND_Y); g.destroy();
+    }
+    this.floor = this.add.tileSprite(0, GROUND_Y, W, H - GROUND_Y, 'floor').setOrigin(0, 0).setDepth(-1);
+    this.add.rectangle(0, GROUND_Y - 3, W, 6, 0x000000, 0.28).setOrigin(0, 0).setDepth(0);
     this.makePickupTextures();
 
     for (const [key, s] of Object.entries(SHEETS)) {
@@ -42,11 +51,12 @@ class GameScene extends Phaser.Scene {
     for (const [key, s] of Object.entries(OBSTACLES))
       this.anims.create({ key: 'break-' + key, frames: this.anims.generateFrameNumbers('obstacle-' + key, { start: 0, end: s.frames - 1 }), frameRate: 18, repeat: 0 });
 
-    this.player = this.physics.add.sprite(180, GROUND_Y, 'walk').setOrigin(0.5, 1);
+    this.player = this.physics.add.sprite(180, GROUND_Y, 'walk').setOrigin(0.5, 1).setDepth(3);
     this.player.setScale(SHEETS.walk.scale);
     this.player.body.setSize(60, 170).setOffset(52, 50);
     this.player.setCollideWorldBounds(false);
     this.playAnim('walk');
+    this.playerShadow = this.add.ellipse(180, GROUND_Y + 6, 86, 16, 0x000000, 0.32).setDepth(1);
 
     this.enemies = this.physics.add.group();
     this.obstacles = this.physics.add.group();
@@ -63,7 +73,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-polish2', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-polish3', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -223,16 +233,7 @@ class GameScene extends Phaser.Scene {
     this.player.once('animationcomplete', () => { this.attacking = false; });
     // hit window in front of her
     this.time.delayedCall(150, () => {
-      this.pickupIn -= dt;
-    if (this.pickupIn <= 0) { this.spawnPickup(); this.pickupIn = Phaser.Math.FloatBetween(12, 20); }
-    for (const pk of [...this.pickups.getChildren()]) {
-      pk.body.setVelocityX(-this.speed);
-      pk.y = pk.getData('baseY') + Math.sin(time / 260 + pk.getData('phase')) * 8;
-      if (pk.getData('type') === 'coin') pk.scaleX = Math.abs(Math.sin(time / 220 + pk.getData('phase'))) * 0.85 + 0.15;
-      if (pk.x < -80) pk.destroy();
-    }
-
-    for (const e of [...this.enemies.getChildren()]) {
+      for (const e of [...this.enemies.getChildren()]) {
         if (e.active && Math.abs(e.x - this.player.x) < 190 && Math.abs(e.y - this.player.y) < 200) this.damageEnemy(e);
       }
       for (const o of [...this.obstacles.getChildren()]) {
@@ -334,7 +335,6 @@ class GameScene extends Phaser.Scene {
     if (o.getData('broken')) return;
     if (this.attacking) { this.breakObstacle(o); return; }
     if (this.time.now < this.invulnUntil) return;
-    if (o.getData('chain')) o.getData('chain').destroy();
     o.destroy();
     this.hurt();
   }
@@ -360,7 +360,7 @@ class GameScene extends Phaser.Scene {
     if (roll < 0.45) {
       const type = this.pickWeighted(ENEMIES);
       const cfg = ENEMIES[type];
-      const e = this.enemies.create(W + 110, GROUND_Y, 'enemy-' + type).setOrigin(0.5, 1);
+      const e = this.enemies.create(W + 110, GROUND_Y, 'enemy-' + type).setOrigin(0.5, 1).setDepth(3);
       e.setScale(cfg.scale);
       e.body.setAllowGravity(false);
       const bw = cfg.hitW / cfg.scale, bh = cfg.hitH / cfg.scale;
@@ -368,6 +368,7 @@ class GameScene extends Phaser.Scene {
       e.body.setOffset((cfg.fw - bw) / 2, cfg.fh - bh);
       e.setData({ type, hp: cfg.hp, phase: Math.random() * Math.PI * 2, knockUntil: 0, hitReadyAt: 0 });
       e.play('enemy-' + type);
+      this.addShadow(e, cfg.hitW + 26);
       e.setVelocityX(-(this.speed + 90) * cfg.speedMul);
     } else {
       // obstacles: ground = jump it or break it, hanging = roll under
@@ -379,7 +380,7 @@ class GameScene extends Phaser.Scene {
       const type = types[Math.floor(Math.random() * types.length)];
       const cfg = OBSTACLES[type];
       const y = kind === 'ground' ? GROUND_Y + (cfg.padB || 0) * cfg.scale : GROUND_Y - cfg.bottom + (cfg.padB || 0) * cfg.scale;
-      const o = this.obstacles.create(W + 140, y, 'obstacle-' + type).setOrigin(0.5, 1);
+      const o = this.obstacles.create(W + 140, y, 'obstacle-' + type).setOrigin(0.5, 1).setDepth(2);
       o.setScale(cfg.scale);
       o.setFrame(0);
       o.body.setAllowGravity(false);
@@ -391,15 +392,16 @@ class GameScene extends Phaser.Scene {
       // you see is what collides
       o.body.setOffset(cfg.fw * 0.42 - bw / 2, cfg.fh - (cfg.padB || 0) - bh);
       o.setData({ type, broken: false });
-      if (kind === 'hanging') {
-        // chain from ceiling beam (~y150) down to the obstacle top,
-        // so sign/chandelier visibly mount from the beam
-        const topY = y - cfg.fh * cfg.scale;
-        const chain = this.add.rectangle(o.x - cfg.fw * cfg.scale * 0.08, 150, 5, Math.max(10, topY - 150), 0x2b2b33).setOrigin(0.5, 0).setDepth(0);
-        o.setData('chain', chain);
-      }
+      if (kind === 'ground') this.addShadow(o, cfg.hitW + 44);
       o.body.setVelocityX(-this.speed);
     }
+  }
+
+  addShadow(obj, w) {
+    const sh = this.add.ellipse(obj.x, GROUND_Y + 6, w, 16, 0x000000, 0.32).setDepth(1);
+    obj.setData('shadow', sh);
+    obj.once('destroy', () => sh.destroy());
+    return sh;
   }
 
   makePickupTextures() {
@@ -456,7 +458,7 @@ class GameScene extends Phaser.Scene {
 
   update(time, delta) {
     const dt = delta / 1000;
-    if (this.state === 'play') this.bg.tilePositionX += this.speed * 0.38 * dt; // parallax
+    if (this.state === 'play') { this.bg.tilePositionX += this.speed * 0.25 * dt; this.floor.tilePositionX += this.speed * dt; }
 
     if (this.state !== 'play') return;
 
@@ -484,6 +486,7 @@ class GameScene extends Phaser.Scene {
       if (this.player.anims.currentAnim?.key !== want) this.playAnim(want);
       if (want === 'jump') this.player.anims.pause(this.player.body.velocity.y < 0 ? this.player.anims.currentAnim.frames[6] : this.player.anims.currentAnim.frames[11]);
     }
+    this.playerShadow.x = this.player.x; this.playerShadow.setAlpha(this.airborne ? 0.16 : 0.32);
     this.player.setAlpha(time < this.invulnUntil && Math.floor(time / 100) % 2 ? 0.45 : 1);
 
     this.spawnIn -= this.speed * dt;
@@ -502,6 +505,7 @@ class GameScene extends Phaser.Scene {
         if (cfg.wobble) v *= 1 + 0.45 * Math.sin(time / 280 + e.getData('phase')); // erratic shuffle
         e.setVelocityX(-v);
       }
+      const esh = e.getData('shadow'); if (esh) esh.x = e.x;
       if (e.x < -160) e.destroy();
     }
     for (const o of [...this.obstacles.getChildren()]) {
@@ -509,9 +513,16 @@ class GameScene extends Phaser.Scene {
       // debris manually with the world until the fade destroys it
       if (o.getData('broken')) o.x -= this.speed * dt;
       else o.body.setVelocityX(-this.speed);
-      const chain = o.getData('chain');
-      if (chain) { chain.x = o.x - OBSTACLES[o.getData('type')].fw * OBSTACLES[o.getData('type')].scale * 0.08; if (o.getData('broken')) chain.setVisible(false); }
-      if (o.x < -260) { if (chain) chain.destroy(); o.destroy(); }
+      const osh = o.getData('shadow'); if (osh) { osh.x = o.x - OBSTACLES[o.getData('type')].fw * OBSTACLES[o.getData('type')].scale * 0.08; if (o.getData('broken')) osh.setAlpha(0.14); }
+      if (o.x < -260) o.destroy();
+    }
+    this.pickupIn -= dt;
+    if (this.pickupIn <= 0) { this.spawnPickup(); this.pickupIn = Phaser.Math.FloatBetween(12, 20); }
+    for (const pk of [...this.pickups.getChildren()]) {
+      pk.body.setVelocityX(-this.speed);
+      pk.y = pk.getData('baseY') + Math.sin(time / 260 + pk.getData('phase')) * 8;
+      if (pk.getData('type') === 'coin') pk.scaleX = Math.abs(Math.sin(time / 220 + pk.getData('phase'))) * 0.85 + 0.15;
+      if (pk.x < -80) pk.destroy();
     }
     this.updateHud();
   }
