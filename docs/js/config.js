@@ -66,7 +66,15 @@ export const ENEMIES = {
 // with the visual bottom, not the sprite frame bottom. padB is
 // measured to the artwork's mass bottom, not its alpha bbox:
 // crates' bbox pad is 13 but the crate base ends at pad 16 (sparse
-// fringe below), so padB 12 left it floating ~4px.
+// fringe below), so padB 12 left it floating ~4px. Crates padB is
+// deliberately 27, 11 frame px past the mass bottom: the stack is
+// drawn in perspective, so at padB 16 only the screen-facing corner
+// touched the ground line and it read as supported by that corner.
+// Sinking ~10 display px puts the base mass into the floor. The
+// other ground obstacles sit flat (haycart wheel + leg, barricade
+// two feet, sacks flat base) and keep their measured padB. Sacks
+// sheet: magenta keying residue filled the bottom 6 frame rows
+// full-width; stripped (magenta-ish pixels only, sack art kept).
 // Wall/floor traps (unbreakable): dragon-head ornament + spike pit.
 // Dragon: 3-pose sheet (closed / charging / spitting, baked downward
 // flame stripped, jaw rebuilt from the charging pose), frame 205x256,
@@ -112,7 +120,7 @@ export const TRAPS = {
 };
 
 export const OBSTACLES = {
-  crates:     { file: 'assets/obstacle-crates.png',     fw: 292, fh: 164, frames: 14, scale: 0.95,  kind: 'ground',  padB: 16, hitW: 58, hitH: 90 },
+  crates:     { file: 'assets/obstacle-crates.png',     fw: 292, fh: 164, frames: 14, scale: 0.95,  kind: 'ground',  padB: 27, hitW: 58, hitH: 90 },
   haycart:    { file: 'assets/obstacle-haycart.png',    fw: 286, fh: 170, frames: 14, scale: 0.86,  kind: 'ground',  padB: 16, hitW: 92, hitH: 82 },
   barricade:  { file: 'assets/obstacle-barricade.png',  fw: 320, fh: 170, frames: 14, scale: 0.76,  kind: 'ground',  padB: 3,  hitW: 86, hitH: 92 },
   sacks:      { file: 'assets/obstacle-sacks.png',      fw: 320, fh: 160, frames: 14, scale: 0.74,  kind: 'ground',  padB: 0,  hitW: 90, hitH: 84 },
