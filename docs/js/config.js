@@ -11,3 +11,33 @@ export const SHEETS = {
   swing:  { file: 'assets/swing.png',  fw: 371, fh: 220, frames: 12, scale: 0.78 },
   smash:  { file: 'assets/smash.png',  fw: 334, fh: 220, frames: 18, scale: 0.85 },
 };
+
+// Enemy variants: 12-frame walk loops extracted from video clips,
+// downscaled 0.30x. scale normalises display content height
+// (secret/disheveled ~95px, fentfold ~80 low, brute ~115; fedora
+// scaled up extra since his spear inflates content height,
+// boar ~100). weight = share of enemy spawns; speedMul multiplies
+// the base enemy approach speed (world speed + 90).
+export const ENEMIES = {
+  fedora:     { file: 'assets/enemy-fedora.png',     fw: 124, fh: 198, frames: 12, scale: 0.62,  weight: 40, hp: 1, speedMul: 1.0,  rate: 10, score: 100, hitW: 50, hitH: 100 },
+  secret:     { file: 'assets/enemy-secret.png',     fw: 157, fh: 184, frames: 12, scale: 0.528, weight: 15, hp: 2, speedMul: 1.05, rate: 12, score: 200, hitW: 48, hitH: 88 },
+  disheveled: { file: 'assets/enemy-disheveled.png', fw: 145, fh: 164, frames: 12, scale: 0.593, weight: 15, hp: 1, speedMul: 0.95, rate: 9,  score: 100, hitW: 46, hitH: 88, wobble: true },
+  fentfold:   { file: 'assets/enemy-fentfold.png',   fw: 176, fh: 155, frames: 12, scale: 0.533, weight: 12, hp: 1, speedMul: 0.7,  rate: 6,  score: 100, hitW: 56, hitH: 72 },
+  brute:      { file: 'assets/enemy-brute.png',      fw: 120, fh: 165, frames: 12, scale: 0.71,  weight: 8,  hp: 3, speedMul: 0.6,  rate: 7,  score: 300, hitW: 62, hitH: 105 },
+  boar:       { file: 'assets/enemy-boar.png',       fw: 176, fh: 172, frames: 12, scale: 0.606, weight: 10, hp: 1, speedMul: 1.6,  rate: 14, score: 200, hitW: 78, hitH: 88 },
+};
+
+// Breakable obstacles: 14-frame break sheets (projectile streak
+// stripped), downscaled 0.25x, frame 0 = intact. scale sizes the
+// intact obstacle (ground ~95-110px tall; hanging sign/chandelier
+// taller incl. chains, bottom ~115px above ground: standing hitbox
+// 135 hits, roll 55 clears). hitW/hitH are forgiving display-px
+// hitboxes, bottom-anchored like the sprite.
+export const OBSTACLES = {
+  crates:     { file: 'assets/obstacle-crates.png',     fw: 292, fh: 164, frames: 14, scale: 0.903, kind: 'ground',  hitW: 55, hitH: 85 },
+  haycart:    { file: 'assets/obstacle-haycart.png',    fw: 286, fh: 170, frames: 14, scale: 0.739, kind: 'ground',  hitW: 85, hitH: 75 },
+  barricade:  { file: 'assets/obstacle-barricade.png',  fw: 320, fh: 170, frames: 14, scale: 0.71,  kind: 'ground',  hitW: 80, hitH: 85 },
+  sacks:      { file: 'assets/obstacle-sacks.png',      fw: 320, fh: 160, frames: 14, scale: 0.622, kind: 'ground',  hitW: 80, hitH: 75 },
+  sign:       { file: 'assets/obstacle-sign.png',       fw: 282, fh: 140, frames: 14, scale: 1.25,  kind: 'hanging', hitW: 60, hitH: 95 },
+  chandelier: { file: 'assets/obstacle-chandelier.png', fw: 263, fh: 180, frames: 14, scale: 1.161, kind: 'hanging', hitW: 80, hitH: 80 },
+};

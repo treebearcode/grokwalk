@@ -1,4 +1,4 @@
-import { W, H, GROUND_Y, SHEETS } from './config.js';
+import { W, H, GROUND_Y, SHEETS, ENEMIES, OBSTACLES } from './config.js';
 
 class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
@@ -6,7 +6,10 @@ class GameScene extends Phaser.Scene {
   preload() {
     for (const [key, s] of Object.entries(SHEETS))
       this.load.spritesheet(key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
-    this.load.image('goblin', 'assets/goblin.png');
+    for (const [key, s] of Object.entries(ENEMIES))
+      this.load.spritesheet('enemy-' + key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
+    for (const [key, s] of Object.entries(OBSTACLES))
+      this.load.spritesheet('obstacle-' + key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
   }
 
   create() {
@@ -29,6 +32,10 @@ class GameScene extends Phaser.Scene {
       const rate = key === 'walk' ? 12 : key === 'roll' ? 23 : key === 'smash' ? 14 : 16;
       this.anims.create({ key, frames: this.anims.generateFrameNumbers(key, { start: 0, end: s.frames - 1 }), frameRate: rate, repeat: key === 'walk' ? -1 : 0 });
     }
+    for (const [key, s] of Object.entries(ENEMIES))
+      this.anims.create({ key: 'enemy-' + key, frames: this.anims.generateFrameNumbers('enemy-' + key, { start: 0, end: s.frames - 1 }), frameRate: s.rate, repeat: -1 });
+    for (const [key, s] of Object.entries(OBSTACLES))
+      this.anims.create({ key: 'break-' + key, frames: this.anims.generateFrameNumbers('obstacle-' + key, { start: 0, end: s.frames - 1 }), frameRate: 18, repeat: 0 });
 
     this.player = this.physics.add.sprite(180, GROUND_Y, 'walk').setOrigin(0.5, 1);
     this.player.setScale(SHEETS.walk.scale);
@@ -49,7 +56,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-pause1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-obstacles1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -205,7 +212,10 @@ class GameScene extends Phaser.Scene {
     // hit window in front of her
     this.time.delayedCall(150, () => {
       for (const e of [...this.enemies.getChildren()]) {
-        if (e.active && Math.abs(e.x - this.player.x) < 190 && Math.abs(e.y - this.player.y) < 200) this.killEnemy(e);
+        if (e.active && Math.abs(e.x - this.player.x) < 190 && Math.abs(e.y - this.player.y) < 200) this.damageEnemy(e);
+      }
+      for (const o of [...this.obstacles.getChildren()]) {
+        if (o.active && !o.getData('broken') && Math.abs(o.x - this.player.x) < 200 && Math.abs(o.y - this.player.y) < 230) this.breakObstacle(o);
       }
     });
   }
@@ -218,7 +228,7 @@ class GameScene extends Phaser.Scene {
     this.cameras.main.shake(350, 0.012);
     this.time.delayedCall(550, () => {
       for (const e of [...this.enemies.getChildren()]) if (e.active) this.killEnemy(e);
-      for (const o of [...this.obstacles.getChildren()]) if (o.active) o.destroy();
+      for (const o of [...this.obstacles.getChildren()]) if (o.active && !o.getData('broken')) this.breakObstacle(o);
       this.cameras.main.flash(180, 255, 220, 150);
     });
     this.player.once('animationcomplete', () => { this.smashing = false; });
@@ -226,11 +236,46 @@ class GameScene extends Phaser.Scene {
   }
 
   killEnemy(e) {
-    this.kills++; this.score += 100;
+    const pts = ENEMIES[e.getData('type')]?.score ?? 100;
+    this.kills++; this.score += pts;
     this.meter = Math.min(100, this.meter + 18);
-    const t = this.add.text(e.x, e.y - 160, '+100', { fontFamily: 'monospace', fontSize: '20px', color: '#ffe27a' }).setOrigin(0.5);
+    const t = this.add.text(e.x, e.y - 160, '+' + pts, { fontFamily: 'monospace', fontSize: '20px', color: '#ffe27a' }).setOrigin(0.5);
     this.tweens.add({ targets: t, y: t.y - 50, alpha: 0, duration: 600, onComplete: () => t.destroy() });
     e.destroy();
+    this.updateHud();
+  }
+
+  // one swing hit: hp--, flash + knockback; secret's first hit is a
+  // briefcase block (cyan flash + BLOCK). Per-enemy cooldown stops a
+  // single swing registering twice via attack window + overlap.
+  damageEnemy(e) {
+    const now = this.time.now;
+    if (!e.active || now < (e.getData('hitReadyAt') || 0)) return;
+    e.setData('hitReadyAt', now + 400);
+    const hp = e.getData('hp') - 1;
+    e.setData('hp', hp);
+    if (hp <= 0) { this.killEnemy(e); return; }
+    this.meter = Math.min(100, this.meter + 8);
+    const blocked = e.getData('type') === 'secret';
+    e.setTint(blocked ? 0x99eeff : 0xffffff);
+    this.time.delayedCall(140, () => { if (e.active) e.clearTint(); });
+    e.setData('knockUntil', now + 200);
+    if (blocked) {
+      const t = this.add.text(e.x, e.y - 130, 'BLOCK', { fontFamily: 'monospace', fontSize: '18px', color: '#99eeff' }).setOrigin(0.5);
+      this.tweens.add({ targets: t, y: t.y - 40, alpha: 0, duration: 500, onComplete: () => t.destroy() });
+    }
+    this.updateHud();
+  }
+
+  breakObstacle(o) {
+    if (!o.active || o.getData('broken')) return;
+    o.setData('broken', true);
+    o.body.enable = false; // debris is harmless
+    o.play('break-' + o.getData('type'));
+    this.score += 50;
+    this.meter = Math.min(100, this.meter + 10);
+    const t = this.add.text(o.x, o.y - 150, '+50', { fontFamily: 'monospace', fontSize: '18px', color: '#ffe27a' }).setOrigin(0.5);
+    this.tweens.add({ targets: t, y: t.y - 40, alpha: 0, duration: 500, onComplete: () => t.destroy() });
     this.updateHud();
   }
 
@@ -247,13 +292,16 @@ class GameScene extends Phaser.Scene {
   }
 
   hitEnemy(e) {
-    if (this.attacking || this.smashing) { this.killEnemy(e); return; }
+    if (this.smashing) { this.killEnemy(e); return; }
+    if (this.attacking) { this.damageEnemy(e); return; }
     if (this.time.now < this.invulnUntil) return;
     e.destroy();
     this.hurt();
   }
 
   hitObstacle(o) {
+    if (o.getData('broken')) return;
+    if (this.attacking) { this.breakObstacle(o); return; }
     if (this.time.now < this.invulnUntil) return;
     o.destroy();
     this.hurt();
@@ -267,34 +315,47 @@ class GameScene extends Phaser.Scene {
     this.overlay.setVisible(true);
   }
 
+  pickWeighted(table) {
+    let total = 0;
+    for (const v of Object.values(table)) total += v.weight;
+    let r = Math.random() * total;
+    for (const [key, v] of Object.entries(table)) { r -= v.weight; if (r <= 0) return key; }
+    return Object.keys(table)[0];
+  }
+
   spawn() {
     const roll = Math.random();
     if (roll < 0.45) {
-      const e = this.enemies.create(W + 80, GROUND_Y, 'goblin').setOrigin(0.5, 1);
-      e.setFlipX(true);
+      const type = this.pickWeighted(ENEMIES);
+      const cfg = ENEMIES[type];
+      const e = this.enemies.create(W + 110, GROUND_Y, 'enemy-' + type).setOrigin(0.5, 1);
+      e.setScale(cfg.scale);
       e.body.setAllowGravity(false);
-      e.body.setSize(60, 120).setOffset(22, 30);
-      e.setVelocityX(-(this.speed + 90));
-      this.tweens.add({ targets: e, y: GROUND_Y - 8, duration: 220, yoyo: true, repeat: -1 });
-    } else if (roll < 0.75) {
-      // ground obstacle: jump it (visual 44x48, forgiving 30x36 hitbox)
-      const o = this.add.rectangle(W + 60, GROUND_Y, 44, 48, 0x8a5a3b).setOrigin(0.5, 1);
-      this.physics.add.existing(o); this.obstacles.add(o);
-      o.body.setAllowGravity(false);
-      o.body.setSize(30, 36); o.body.setOffset(7, 12);
-      o.body.setVelocityX(-this.speed);
-      const label = this.add.text(0, 0, '🪨', { fontSize: '44px' }).setOrigin(0.5);
-      o.setData('label', label);
+      const bw = cfg.hitW / cfg.scale, bh = cfg.hitH / cfg.scale;
+      e.body.setSize(bw, bh);
+      e.body.setOffset((cfg.fw - bw) / 2, cfg.fh - bh);
+      e.setData({ type, hp: cfg.hp, phase: Math.random() * Math.PI * 2, knockUntil: 0, hitReadyAt: 0 });
+      e.play('enemy-' + type);
+      e.setVelocityX(-(this.speed + 90) * cfg.speedMul);
     } else {
-      // overhead barrier: roll under it (visual 70x120, bottom 105px up;
-      // forgiving 44x100 hitbox, bottom 115px up: standing 135 hits, roll 55 clears by 60)
-      const o = this.add.rectangle(W + 60, GROUND_Y - 105, 70, 120, 0x4a6b8a).setOrigin(0.5, 1);
-      this.physics.add.existing(o); this.obstacles.add(o);
+      // obstacles: ground = jump it or break it, hanging = roll under
+      // it or break it (bottom 115px up). Both breakable by swing.
+      const kind = roll < 0.75 ? 'ground' : 'hanging';
+      const types = Object.keys(OBSTACLES).filter(k => OBSTACLES[k].kind === kind);
+      const type = types[Math.floor(Math.random() * types.length)];
+      const cfg = OBSTACLES[type];
+      const y = kind === 'ground' ? GROUND_Y : GROUND_Y - 115;
+      const o = this.obstacles.create(W + 140, y, 'obstacle-' + type).setOrigin(0.5, 1);
+      o.setScale(cfg.scale);
+      o.setFrame(0);
       o.body.setAllowGravity(false);
-      o.body.setSize(44, 100); o.body.setOffset(13, 10);
+      const bw = cfg.hitW / cfg.scale, bh = cfg.hitH / cfg.scale;
+      o.body.setSize(bw, bh);
+      // hitbox centred on the intact obstacle, which sits left of
+      // frame centre (debris spreads right in the break frames)
+      o.body.setOffset(cfg.fw * 0.42 - bw / 2, cfg.fh - bh);
+      o.setData({ type, broken: false });
       o.body.setVelocityX(-this.speed);
-      const label = this.add.text(0, 0, '🪧', { fontSize: '44px' }).setOrigin(0.5);
-      o.setData('label', label);
     }
   }
 
@@ -352,13 +413,19 @@ class GameScene extends Phaser.Scene {
       this.spawnIn = this.speed * Phaser.Math.FloatBetween(1.5, 2.1);
     }
 
-    for (const group of [this.enemies, this.obstacles]) {
-      for (const o of [...group.getChildren()]) {
-        if (group === this.enemies) o.setVelocityX(-(this.speed + 90)); else o.body.setVelocityX(-this.speed);
-        const label = o.getData && o.getData('label');
-        if (label) label.setPosition(o.x, o.y - o.height / 2);
-        if (o.x < -120) { if (label) label.destroy(); o.destroy(); }
+    for (const e of [...this.enemies.getChildren()]) {
+      const cfg = ENEMIES[e.getData('type')];
+      if (time < e.getData('knockUntil')) e.setVelocityX(300); // knocked right
+      else {
+        let v = (this.speed + 90) * cfg.speedMul;
+        if (cfg.wobble) v *= 1 + 0.45 * Math.sin(time / 280 + e.getData('phase')); // erratic shuffle
+        e.setVelocityX(-v);
       }
+      if (e.x < -160) e.destroy();
+    }
+    for (const o of [...this.obstacles.getChildren()]) {
+      o.body.setVelocityX(-this.speed);
+      if (o.x < -260) o.destroy();
     }
     this.updateHud();
   }

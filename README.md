@@ -9,9 +9,13 @@ Chrome-dino-style auto-runner starring Grok. Phaser 3, ES modules in `docs/`, se
 - K / C — up-down smash special (full meter clears the screen)
 - Touch buttons on screen for phones
 
-Jump ground obstacles, crouch under overhead barriers, blender the fedora goblins.
+Jump ground obstacles, roll under hanging ones, blender the mob.
+Enemies: fedora spear (common), secret service (2 HP, briefcase block),
+disheveled (erratic speed), fent-fold (slow, low), neckbeard brute
+(3 HP, slow), boar rider (fast). Obstacles (crates, hay cart, spike
+barricade, grain sacks, tavern sign, chandelier) break when swung.
 Score from distance + kills; speed ramps up.
 
 ## Animations
-Frames extracted from generated video clips (walk, jump, crouch, side swings, smash),
+Frames extracted from generated video clips (Grok, enemy walks, obstacle breaks),
 magenta chroma-keyed into sprite sheets in `docs/assets/`.
