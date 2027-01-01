@@ -1,4 +1,18 @@
 export const W = 960, H = 720, GROUND_Y = 620;
+// Procedural background: seamless wall tile (1225x903, period crop +
+// offset-blend) scrolling at 0.25x world speed, with occasional flair
+// (window / torch / banner) spawned pseudo-procedurally on the wall,
+// 500-1100px apart in wall-scroll distance. Tile scale 0.7 makes the
+// tile 858x632 on screen: bricks ~107px wide, and tile height 632 >
+// GROUND_Y 620 so the wall is a single tile row (no vertical repeat).
+export const BG = { wallTileScale: 0.7, parallax: 0.25, flairSpacing: [500, 1100] };
+// h = display height px; y = centre y (banner: top y, hangs from the
+// top edge); yVar = random +- placement; weight = share of spawns.
+export const FLAIR = {
+  window: { file: 'assets/flair-window.png', h: 270, y: 215, yVar: 25, weight: 35 },
+  torch:  { file: 'assets/flair-torch.png',  h: 112, y: 335, yVar: 45, weight: 35 },
+  banner: { file: 'assets/flair-banner.png', h: 252, y: 4,   yVar: 10, weight: 30 },
+};
 // Jump feel test: normal jump (Space/Up/W) apex ~190px, high jump
 // (Shift/F) keeps the old ~324px apex. Same animation for both.
 export const GRAVITY = 2300, JUMP_VEL = 935, HIGH_JUMP_VEL = 1240;

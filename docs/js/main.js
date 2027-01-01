@@ -1,4 +1,4 @@
-import { W, H, GROUND_Y, GRAVITY, JUMP_VEL, HIGH_JUMP_VEL, SHEETS, ENEMIES, OBSTACLES } from './config.js';
+import { W, H, GROUND_Y, GRAVITY, JUMP_VEL, HIGH_JUMP_VEL, BG, FLAIR, SHEETS, ENEMIES, OBSTACLES } from './config.js';
 
 class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
@@ -10,7 +10,9 @@ class GameScene extends Phaser.Scene {
       this.load.spritesheet('enemy-' + key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
     for (const [key, s] of Object.entries(OBSTACLES))
       this.load.spritesheet('obstacle-' + key, s.file, { frameWidth: s.fw, frameHeight: s.fh });
-    this.load.image('background', 'assets/background.jpg');
+    this.load.image('wall-tile', 'assets/wall-tile.jpg');
+    for (const [key, s] of Object.entries(FLAIR))
+      this.load.image('flair-' + key, s.file);
   }
 
   create() {
@@ -22,14 +24,20 @@ class GameScene extends Phaser.Scene {
     this.invulnUntil = 0; this.spawnIn = 600; // px until next spawn
     this.pickupIn = 8; // seconds to first coin (then 12-20s, 10% heart)
 
-    // background: plain castle interior wall (1440x900, muted),
-    // ceiling beam at top for hanging obstacles to mount from,
-    // tilePositionY aligns its stone floor with GROUND_Y=620;
-    // slow parallax scroll. Dark strip fills below the street.
-    // plain muted castle wall (cropped, not squashed) above a flat
-    // code-drawn stone floor so ground obstacles sit on a clean line
-    this.bg = this.add.tileSprite(0, 0, W, GROUND_Y, 'background').setOrigin(0, 0).setDepth(-2);
-    this.bg.setTileScale(0.55, 0.55);
+    // background: procedural castle wall. Seamless brick tileSprite
+    // scrolling at BG.parallax (0.25x) world speed above a flat
+    // code-drawn stone floor so ground obstacles sit on a clean line.
+    // Occasional flair (window high, torch mid with flickering glow,
+    // banner hanging from the top) spawns pseudo-procedurally on the
+    // wall and scrolls with it, behind all gameplay.
+    this.bg = this.add.tileSprite(0, 0, W, GROUND_Y, 'wall-tile').setOrigin(0, 0).setDepth(-3);
+    this.bg.setTileScale(BG.wallTileScale, BG.wallTileScale);
+    this.makeGlowTexture();
+    this.flair = [];
+    // pre-populate so the start screen isn't bare; next spawn gap is
+    // measured from the last pre-placed piece (spawn point W+140)
+    this.spawnFlair(260); this.spawnFlair(820);
+    this.nextFlairIn = Phaser.Math.Between(220, 820);
     if (!this.textures.exists('floor')) {
       const g = this.make.graphics({ x: 0, y: 0 }, false);
       g.fillStyle(0x4a4453, 1); g.fillRect(0, 0, 128, H - GROUND_Y);
@@ -73,7 +81,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-polish3', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-bg1', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -133,6 +141,40 @@ class GameScene extends Phaser.Scene {
 
     this.makeTouchButtons();
     this.updateHud();
+  }
+
+  makeGlowTexture() {
+    if (this.textures.exists('torch-glow')) return;
+    const c = this.textures.createCanvas('torch-glow', 128, 128);
+    const ctx = c.getContext();
+    const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255,170,60,0.55)');
+    grad.addColorStop(0.45, 'rgba(255,120,30,0.18)');
+    grad.addColorStop(1, 'rgba(255,100,20,0)');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, 128, 128);
+    c.refresh();
+  }
+
+  // one piece of wall flair at screen x; scrolls with the wall in
+  // update() and despawns off the left edge. No physics, depth -2
+  // (above wall, below floor/gameplay).
+  spawnFlair(x) {
+    let type = this.pickWeighted(FLAIR);
+    if (type === this.lastFlairType) type = this.pickWeighted(FLAIR); // avoid repeats
+    this.lastFlairType = type;
+    const cfg = FLAIR[type];
+    const y = cfg.y + Phaser.Math.Between(-cfg.yVar, cfg.yVar);
+    const img = this.add.image(x, Math.max(0, y), 'flair-' + type).setDepth(-2);
+    if (type === 'banner') img.setOrigin(0.5, 0); // hangs from top edge
+    const scale = cfg.h * Phaser.Math.FloatBetween(0.92, 1.08) / img.height;
+    img.setScale(scale);
+    const piece = { img, type, phase: Math.random() * Math.PI * 2, glow: null };
+    if (type === 'torch') {
+      // glow centred on the flame (upper part of the sprite)
+      piece.glow = this.add.image(x, y - cfg.h * 0.32, 'torch-glow').setDepth(-2).setScale(1.6);
+      piece.glowY = y - cfg.h * 0.32;
+    }
+    this.flair.push(piece);
   }
 
   makeTouchButtons() {
@@ -458,7 +500,32 @@ class GameScene extends Phaser.Scene {
 
   update(time, delta) {
     const dt = delta / 1000;
-    if (this.state === 'play') { this.bg.tilePositionX += this.speed * 0.25 * dt; this.floor.tilePositionX += this.speed * dt; }
+    // torch flicker runs on the start/game-over screens too, but not
+    // while paused (pause overlay should look frozen)
+    if (this.state !== 'paused') {
+      for (const f of this.flair) {
+        if (!f.glow) continue;
+        const n = Math.sin(time / 90 + f.phase) * 0.5 + Math.sin(time / 37 + f.phase * 2.7) * 0.5;
+        f.glow.setAlpha(0.75 + n * 0.25).setScale(1.6 + n * 0.14);
+      }
+    }
+    if (this.state === 'play') {
+      // tilePosition is in texture px, so divide by tileScale for a
+      // true 0.25x on-screen parallax; flair moves at the same rate
+      const wallDx = this.speed * BG.parallax * dt;
+      this.bg.tilePositionX += wallDx / BG.wallTileScale;
+      this.floor.tilePositionX += this.speed * dt;
+      for (const f of [...this.flair]) {
+        f.img.x -= wallDx;
+        if (f.glow) f.glow.x = f.img.x;
+        if (f.img.x < -180) { f.img.destroy(); f.glow?.destroy(); this.flair.splice(this.flair.indexOf(f), 1); }
+      }
+      this.nextFlairIn -= wallDx;
+      if (this.nextFlairIn <= 0) {
+        this.spawnFlair(W + 140);
+        this.nextFlairIn = Phaser.Math.Between(BG.flairSpacing[0], BG.flairSpacing[1]);
+      }
+    }
 
     if (this.state !== 'play') return;
 

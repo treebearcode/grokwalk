@@ -20,3 +20,8 @@ Score from distance + kills; speed ramps up.
 ## Animations
 Frames extracted from generated video clips (Grok, enemy walks, obstacle breaks),
 magenta chroma-keyed into sprite sheets in `docs/assets/`.
+
+## Background
+Procedural castle wall: seamless brick tile (period crop + offset-blend,
+`wall-tile.jpg`) scrolling at 0.25x parallax, with window / torch / banner
+flair spawning pseudo-procedurally on the wall every 500-1100px.
