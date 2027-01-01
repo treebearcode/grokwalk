@@ -56,7 +56,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-obstacles2', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-obstacles3', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -349,12 +349,14 @@ class GameScene extends Phaser.Scene {
       e.setVelocityX(-(this.speed + 90) * cfg.speedMul);
     } else {
       // obstacles: ground = jump it or break it, hanging = roll under
-      // it or break it (bottom 115px up). Both breakable by swing.
+      // it or break it (visual bottom cfg.bottom px up; padB shifts
+      // the sprite so the artwork, not the frame, sits at bottom).
+      // Both breakable by swing.
       const kind = roll < 0.75 ? 'ground' : 'hanging';
       const types = Object.keys(OBSTACLES).filter(k => OBSTACLES[k].kind === kind);
       const type = types[Math.floor(Math.random() * types.length)];
       const cfg = OBSTACLES[type];
-      const y = kind === 'ground' ? GROUND_Y : GROUND_Y - 115;
+      const y = kind === 'ground' ? GROUND_Y : GROUND_Y - cfg.bottom + (cfg.padB || 0) * cfg.scale;
       const o = this.obstacles.create(W + 140, y, 'obstacle-' + type).setOrigin(0.5, 1);
       o.setScale(cfg.scale);
       o.setFrame(0);
@@ -362,8 +364,10 @@ class GameScene extends Phaser.Scene {
       const bw = cfg.hitW / cfg.scale, bh = cfg.hitH / cfg.scale;
       o.body.setSize(bw, bh);
       // hitbox centred on the intact obstacle, which sits left of
-      // frame centre (debris spreads right in the break frames)
-      o.body.setOffset(cfg.fw * 0.42 - bw / 2, cfg.fh - bh);
+      // frame centre (debris spreads right in the break frames);
+      // bottom aligned to the artwork bottom (fh - padB), so what
+      // you see is what collides
+      o.body.setOffset(cfg.fw * 0.42 - bw / 2, cfg.fh - (cfg.padB || 0) - bh);
       o.setData({ type, broken: false });
       o.body.setVelocityX(-this.speed);
     }
