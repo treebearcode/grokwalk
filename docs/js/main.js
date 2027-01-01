@@ -1,4 +1,4 @@
-import { W, H, GROUND_Y, SHEETS, ENEMIES, OBSTACLES } from './config.js';
+import { W, H, GROUND_Y, GRAVITY, JUMP_VEL, HIGH_JUMP_VEL, SHEETS, ENEMIES, OBSTACLES } from './config.js';
 
 class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
@@ -56,7 +56,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-obstacles3', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-jump4', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -77,7 +77,7 @@ class GameScene extends Phaser.Scene {
       return [bg, tx];
     };
     const pauseControls = this.add.text(W / 2, 500,
-      'Space / Up / W — jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nP / Esc — pause / resume',
+      'Space / Up / W — jump · Shift / F — high jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nP / Esc — pause / resume',
       { fontFamily: 'monospace', fontSize: '20px', color: '#ffffff', align: 'center', lineSpacing: 7 }).setOrigin(0.5);
     this.pauseOverlay.add([pauseDim, pauseTitle,
       ...mkMenuBtn(285, 'Resume', () => this.resumeGame()),
@@ -88,7 +88,7 @@ class GameScene extends Phaser.Scene {
     const dim = this.add.rectangle(0, 0, W, H, 0x000000, 0.55).setOrigin(0, 0);
     this.overlayTitle = this.add.text(W / 2, 230, 'GROK WALK', { fontFamily: 'monospace', fontSize: '56px', color: '#ffd7f2' }).setOrigin(0.5);
     this.overlayText = this.add.text(W / 2, 390,
-      'Space / Up / W — jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nP / Esc — pause\n\nPress Space or tap to start',
+      'Space / Up / W — jump · Shift / F — high jump\nDown / S — roll (under barriers)\nJ / X / Click — side swings\nK / C — smash (full meter clears screen)\nP / Esc — pause\n\nPress Space or tap to start',
       { fontFamily: 'monospace', fontSize: '22px', color: '#ffffff', align: 'center', lineSpacing: 8 }).setOrigin(0.5);
     this.overlay.add([dim, this.overlayTitle, this.overlayText]);
 
@@ -97,6 +97,8 @@ class GameScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-SPACE', () => this.primaryAction());
     this.input.keyboard.on('keydown-UP', () => this.jump());
     this.input.keyboard.on('keydown-W', () => this.jump());
+    this.input.keyboard.on('keydown-SHIFT', () => this.jump(true));
+    this.input.keyboard.on('keydown-F', () => this.jump(true));
     this.input.keyboard.on('keydown-DOWN', () => this.roll());
     this.input.keyboard.on('keydown-S', () => this.roll());
     this.input.keyboard.on('keydown-J', () => this.attack());
@@ -119,8 +121,9 @@ class GameScene extends Phaser.Scene {
   makeTouchButtons() {
     const btns = [
       ['JUMP', 70, () => this.jump()],
-      ['ROLL', 200, () => this.roll()],
-      ['SWING', W - 200, () => this.attack()],
+      ['HIGH', 185, () => this.jump(true)],
+      ['ROLL', 300, () => this.roll()],
+      ['SWING', W - 185, () => this.attack()],
       ['SMASH', W - 70, () => this.smash()],
     ];
     for (const [label, x, down, up] of btns) {
@@ -188,11 +191,13 @@ class GameScene extends Phaser.Scene {
 
   onGround() { return !this.airborne; }
 
-  jump() {
+  jump(high = false) {
     if (this.state !== 'play' || this.smashing || this.rolling) return;
     if (!this.airborne) {
       this.airborne = true;
-      this.player.setVelocityY(-1240); // apex ~324px simulated (was ~415px: could jump over everything)
+      // normal apex ~190px clears ground obstacles/enemies;
+      // high keeps the old ~324px apex. Same animation either way.
+      this.player.setVelocityY(high ? -HIGH_JUMP_VEL : -JUMP_VEL);
       this.playAnim('jump');
     }
   }
@@ -402,7 +407,7 @@ class GameScene extends Phaser.Scene {
     // off player.y, so on the frame a jump started (y still == GROUND_Y)
     // the landing clamp zeroed the jump velocity -> mini hops.
     if (this.airborne) {
-      this.player.setVelocityY(this.player.body.velocity.y + 2300 * dt);
+      this.player.setVelocityY(this.player.body.velocity.y + GRAVITY * dt);
       if (this.player.body.velocity.y > 0 && this.player.y >= GROUND_Y) {
         this.player.y = GROUND_Y; this.player.setVelocityY(0); this.airborne = false;
       }

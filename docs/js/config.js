@@ -1,4 +1,7 @@
 export const W = 960, H = 720, GROUND_Y = 620;
+// Jump feel test: normal jump (Space/Up/W) apex ~190px, high jump
+// (Shift/F) keeps the old ~324px apex. Same animation for both.
+export const GRAVITY = 2300, JUMP_VEL = 935, HIGH_JUMP_VEL = 1240;
 // scale: per-animation display scale so body size matches the walk
 // reference (walk content ~210px tall in-frame). Swing content is
 // bulkier/wider and reads bigger, so it is shrunk a bit; roll content
