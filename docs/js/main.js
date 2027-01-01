@@ -93,7 +93,7 @@ class GameScene extends Phaser.Scene {
     this.meterBg = this.add.rectangle(16, 82, 204, 16, 0x000000, 0.5).setOrigin(0, 0).setDepth(10);
     this.meterFill = this.add.rectangle(18, 84, 0, 12, 0xffcc33).setOrigin(0, 0).setDepth(11);
     this.add.text(16, 102, 'SMASH (K)', { ...style, fontSize: '14px' }).setDepth(10);
-    this.add.text(W - 16, 12, 'v-fix2', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
+    this.add.text(W - 16, 12, 'v-fix3', { ...style, fontSize: '16px', color: '#ffd7f2' }).setOrigin(1, 0).setDepth(30);
 
     // on-screen pause button (top-right, below build marker)
     const pauseBg = this.add.circle(W - 42, 66, 26, 0xffffff, 0.16).setDepth(26).setInteractive();
@@ -878,15 +878,15 @@ class GameScene extends Phaser.Scene {
       // you see is what collides
       o.body.setOffset(cfg.fw * 0.42 - bw / 2, cfg.fh - (cfg.padB || 0) - bh);
       o.setData({ type, broken: false });
-      if (kind === 'ground') this.addShadow(o, cfg.hitW + 44);
+      if (kind === 'ground') this.addShadow(o, cfg.shadowW ?? cfg.hitW + 44, cfg.shadowAlpha);
       o.body.setVelocityX(-this.speed);
     }
     return (kind === 'dragon' || kind === 'pit')
       ? Phaser.Math.FloatBetween(2.3, 2.9) : Phaser.Math.FloatBetween(1.5, 2.1);
   }
 
-  addShadow(obj, w) {
-    const sh = this.add.ellipse(obj.x, GROUND_Y + 6, w, 16, 0x000000, 0.32).setDepth(1);
+  addShadow(obj, w, alpha = 0.32) {
+    const sh = this.add.ellipse(obj.x, GROUND_Y + 6, w, 16, 0x000000, alpha).setDepth(1);
     obj.setData('shadow', sh);
     obj.once('destroy', () => sh.destroy());
     return sh;

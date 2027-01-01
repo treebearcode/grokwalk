@@ -75,6 +75,14 @@ export const ENEMIES = {
 // two feet, sacks flat base) and keep their measured padB. Sacks
 // sheet: magenta keying residue filled the bottom 6 frame rows
 // full-width; stripped (magenta-ish pixels only, sack art kept).
+// Haycart sheet is colour-graded to the scene (it was the most
+// saturated obstacle, brightest highlights, and its edge pixels
+// were far lighter than the others -- no dark outline, read flat):
+// saturation x0.82, value curve 0.94*v^1.12, slight cool tint,
+// silhouette edge pixels darkened x0.52 as an outline, bottom
+// shading gradient; same grade on all 14 break frames, alpha
+// untouched. It also gets a wider/stronger contact shadow
+// (shadowW/shadowAlpha; default hitW+44 at 0.32).
 // Wall/floor traps (unbreakable): dragon-head ornament + spike pit.
 // Dragon: 3-pose sheet (closed / charging / spitting, baked downward
 // flame stripped, jaw rebuilt from the charging pose), frame 205x256,
@@ -121,7 +129,7 @@ export const TRAPS = {
 
 export const OBSTACLES = {
   crates:     { file: 'assets/obstacle-crates.png',     fw: 292, fh: 164, frames: 14, scale: 0.95,  kind: 'ground',  padB: 27, hitW: 58, hitH: 90 },
-  haycart:    { file: 'assets/obstacle-haycart.png',    fw: 286, fh: 170, frames: 14, scale: 0.86,  kind: 'ground',  padB: 16, hitW: 92, hitH: 82 },
+  haycart:    { file: 'assets/obstacle-haycart.png',    fw: 286, fh: 170, frames: 14, scale: 0.86,  kind: 'ground',  padB: 16, hitW: 92, hitH: 82, shadowW: 168, shadowAlpha: 0.52 },
   barricade:  { file: 'assets/obstacle-barricade.png',  fw: 320, fh: 170, frames: 14, scale: 0.76,  kind: 'ground',  padB: 3,  hitW: 86, hitH: 92 },
   sacks:      { file: 'assets/obstacle-sacks.png',      fw: 320, fh: 160, frames: 14, scale: 0.74,  kind: 'ground',  padB: 0,  hitW: 90, hitH: 84 },
   sign:       { file: 'assets/obstacle-sign.png',       fw: 282, fh: 140, frames: 14, scale: 1.25,  kind: 'hanging', bottom: 85, padB: 0,  hitW: 75,  hitH: 95 },
